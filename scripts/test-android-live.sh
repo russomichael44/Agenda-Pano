@@ -27,9 +27,23 @@ sleep 25
 if adb shell dumpsys activity services $PKG/.LiveSyncService | grep -q "isForeground=true"; then ok "service en direct démarré au premier plan"; else ko "service en direct absent"; adb shell dumpsys activity services $PKG | head -40; fi
 adb logcat -d -s AgendaFond:* | grep -q "connexion en direct ouverte" && ok "connexion ouverte" || ko "connexion non ouverte"
 
-# appli fermée (retour à l'accueil) puis veille profonde
+s() { echo "{\"stringValue\":\"$1\"}"; }
+write() {   # $1 = chemin du document, $2 = champs JSON ; « sv » posé par le serveur, comme l'appli
+  curl -sS -X POST -H 'Authorization: Bearer owner' -H 'Content-Type: application/json' "$DB:commit" -d '{"writes":[{"update":{"name":"projects/demo-agenda/databases/(default)/documents/equipes/'$CODE'/'"$1"'","fields":'"$2"'},"updateTransforms":[{"fieldPath":"sv","setToServerValue":"REQUEST_TIME"}]}]}' > /dev/null || ko "écriture $1"
+}
+
+# appli ouverte : elle reçoit une tâche et avance son point de départ (« last »), ce que le
+# service en direct doit suivre pour les nouveautés suivantes
+write events/t0 '{"titre":'"$(s 'Reçue appli ouverte')"',"date":'"$(s 2030-01-02)"',"heure":'"$(s '10:00')"',"rappel":{"integerValue":"30"},"qui":'"$(s '')"',"note":'"$(s '')"',"fait":{"booleanValue":false}}'
+sleep 10
+if adb shell "run-as $PKG cat shared_prefs/CapacitorStorage.xml" | grep -q '&quot;last&quot;:{&quot;events'; then ok "l'appli ouverte a reçu la tâche (point de départ avancé)"; else ko "l'appli ouverte n'a rien reçu"; adb shell "run-as $PKG cat shared_prefs/CapacitorStorage.xml" | grep -o 'last[^}]*}' | head -3; fi
+
+# appli fermée : écran de l'appli détruit en la quittant (comme quand on la retire des applis
+# récentes), seul le service reste ; puis veille profonde
+adb shell settings put global always_finish_activities 1
 adb shell input keyevent KEYCODE_HOME
-sleep 3
+sleep 5
+if adb shell dumpsys activity activities | grep -q "$PKG/.MainActivity"; then ko "l'écran de l'appli est encore là"; else ok "appli fermée (écran détruit)"; fi
 adb shell dumpsys battery unplug
 adb shell dumpsys deviceidle force-idle
 adb shell dumpsys deviceidle get deep
@@ -42,10 +56,6 @@ AL=$((NOW + 150)); ST=$((AL + 600)); LATE=$((NOW - 300)); LST=$((NOW + 1800))
 ALERTE="$(at $AL %Y-%m-%d)T$(at $AL %H:%M)"
 echo "téléphone : $(at $NOW '%F %T') ($TZD) ; alerte à $ALERTE"
 
-write() {   # $1 = chemin du document, $2 = champs JSON ; « sv » posé par le serveur, comme l'appli
-  curl -sS -X POST -H 'Authorization: Bearer owner' -H 'Content-Type: application/json' "$DB:commit" -d '{"writes":[{"update":{"name":"projects/demo-agenda/databases/(default)/documents/equipes/'$CODE'/'"$1"'","fields":'"$2"'},"updateTransforms":[{"fieldPath":"sv","setToServerValue":"REQUEST_TIME"}]}]}' > /dev/null || ko "écriture $1"
-}
-s() { echo "{\"stringValue\":\"$1\"}"; }
 write events/t1 '{"titre":'"$(s 'Essai en direct')"',"date":'"$(s "$(at $ST %Y-%m-%d)")"',"heure":'"$(s "$(at $ST %H:%M)")"',"rappel":{"integerValue":"0"},"alerte":'"$(s "$ALERTE")"',"qui":'"$(s Paul)"',"note":'"$(s '')"',"fait":{"booleanValue":false}}'
 write notes/n1 '{"titre":'"$(s 'Note en direct')"',"texte":'"$(s 'Commander vinyle')"',"rDate":'"$(s "$(at $AL %Y-%m-%d)")"',"rHeure":'"$(s "$(at $AL %H:%M)")"',"couleur":{"integerValue":"0"}}'
 write events/t2 '{"titre":'"$(s 'Essai en retard')"',"date":'"$(s "$(at $LST %Y-%m-%d)")"',"heure":'"$(s "$(at $LST %H:%M)")"',"rappel":{"integerValue":"0"},"alerte":'"$(s "$(at $LATE %Y-%m-%d)T$(at $LATE %H:%M)")"',"qui":'"$(s '')"',"note":'"$(s '')"',"fait":{"booleanValue":false}}'

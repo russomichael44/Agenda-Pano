@@ -28,7 +28,7 @@ jobs:
       - name: Construire l'APK de test
         run: |
           npm ci
-          npm run build
+          AGENDA_EMU=1 npm run build   # l'appli ouverte se relie aussi à l'émulateur Firestore
           npx cap sync android
           cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
 

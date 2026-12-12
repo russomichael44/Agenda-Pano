@@ -157,10 +157,10 @@ public class LiveSyncService extends Service {
             }
             // seulement ce qui a changé depuis le dernier instant reçu : la liste reste courte
             for (int i = 0; i < BackgroundSync.COLS.length; i++) {
-                final String col = BackgroundSync.COLS[i], base = l.base;
+                final String col = BackgroundSync.COLS[i];
                 regs.add(db.collection("equipes").document(l.code).collection(col)
                         .whereGreaterThan("sv", new Timestamp(l.s[i], l.n[i]))
-                        .addSnapshotListener(exec, MetadataChanges.EXCLUDE, (snap, err) -> onSnapshot(base, col, snap, err)));
+                        .addSnapshotListener(exec, MetadataChanges.EXCLUDE, (snap, err) -> onSnapshot(col, snap, err)));
             }
             key = k;
             Log.i(BackgroundSync.TAG, "connexion en direct ouverte");
@@ -197,7 +197,7 @@ public class LiveSyncService extends Service {
         return f;
     }
 
-    private void onSnapshot(String base, String col, QuerySnapshot snap, FirebaseFirestoreException err) {
+    private void onSnapshot(String col, QuerySnapshot snap, FirebaseFirestoreException err) {
         if (err != null) {   // écoute refusée ou interrompue : l'alarme de contrôle la relancera
             Log.w(BackgroundSync.TAG, "connexion en direct interrompue (" + col + ") : " + err.getMessage());
             key = "";
@@ -220,7 +220,10 @@ public class LiveSyncService extends Service {
         if (wl != null) wl.acquire(60_000L);
         try {
             Context c = getApplicationContext();
-            BackgroundSync.ingest(c, base, col, got);
+            // point de départ actuel : il change chaque fois que l'appli ouverte a reçu des nouveautés
+            BackgroundSync.Live l = BackgroundSync.prepare(c);
+            if (l == null) return;
+            BackgroundSync.ingest(c, l.base, col, got);
             BackgroundSync.replan(c);
         } finally {
             if (wl != null && wl.isHeld()) wl.release();
