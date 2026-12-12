@@ -1,0 +1,6 @@
+node_modules/
+# fichiers produits par « npm run build »
+www/app.js
+www/fonts/
+*.log
+.DS_Store

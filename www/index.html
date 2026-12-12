@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1f4b">
+<title>Agenda équipe</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#070f26);--panel:light-dark(#ffffff,#0e1c40);--soft:light-dark(#f3f5fa,#13234d);--ink:light-dark(#0e1830,#eef2ff);--mut:light-dark(#5a6580,#a3aecb);--line:light-dark(#dde2ee,#22335f);--band:#0b1f4b;--acc:#e0115f;--accs:light-dark(#fde7ef,#3a0f26);--ok:light-dark(#1d7a4a,#5fd39a);--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip;padding-left:var(--sal);padding-right:var(--sar)}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--sat);background:var(--band);z-index:15}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px;width:100%}
+[hidden]{display:none!important}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{background:var(--band);color:#fff;padding:calc(22px + var(--sat)) 0 26px}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header h1{font-size:clamp(30px,5vw,46px)}
+.status{font-size:14px;color:#c4cde6;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header h1{flex:1 1 auto}
+#setBtn{flex:none;order:3;width:44px;padding:0;justify-content:center}
+@media(max-width:600px){.status{order:4;flex-basis:100%}}
+.dot{width:9px;height:9px;border-radius:50%;background:#8a96b8;flex:none}
+.dot.on{background:#3ee08f}.dot.off{background:#ffb020}
+.hbtn{background:transparent;color:#fff;border-color:#3a5089;display:inline-flex;align-items:center;gap:6px}
+.ia{margin-top:18px;background:#fff;color:#0e1830;border-radius:16px;padding:8px;display:flex;gap:8px;align-items:flex-end;box-shadow:0 10px 30px #0005}
+.ia textarea{border:0;background:transparent;color:#0e1830;font-size:17px;line-height:1.4;min-height:48px;height:48px;max-height:40vh;flex:1 1 auto;width:auto;padding:12px 10px;resize:none;overflow-y:auto;display:block}
+.ia textarea::placeholder{color:#7a849c}
+.ia button{flex:none}
+.go .s{display:none}
+@media(max-width:600px){.ia{padding:6px;gap:6px;flex-wrap:wrap}.ia textarea{flex:1 1 100%}.ia .go{flex:1 1 auto}header h1{font-size:30px}}
+.ia textarea:focus-visible{outline:none}
+.ia:focus-within{outline:3px solid var(--acc)}
+.go{background:var(--acc);border-color:var(--acc);color:#fff;min-height:48px;padding:0 18px;white-space:nowrap}
+.go:disabled{opacity:.6}
+.hint{font-size:14px;color:#c4cde6;margin:10px 2px 0}
+.hint b{color:#fff;font-weight:600}
+.next{display:flex;gap:10px;overflow-x:auto;margin-top:18px;padding-bottom:4px;scroll-snap-type:x mandatory}
+.nx{flex:0 0 auto;scroll-snap-align:start;background:#14306e;border-radius:12px;padding:10px 14px;max-width:270px;border:0;color:#fff;text-align:left;min-height:auto;font-weight:400}
+.nx small{display:block;color:#ff8fb8;font-weight:600;font-size:13px}
+.nx span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nx.empty{background:transparent;border:1px dashed #3a5089;color:#c4cde6}
+
+.tabs{position:sticky;top:var(--sat);z-index:10;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs .wrap{display:flex;gap:6px}
+.tab{border:0;border-radius:0;background:transparent;min-height:52px;padding:0 18px;font-family:"Red Hat Display",system-ui,sans-serif;font-size:17px;color:var(--mut);border-bottom:3px solid transparent;display:flex;gap:8px;align-items:center}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+.tab .c{font:600 12px "Red Hat Text",system-ui,sans-serif;background:var(--soft);color:var(--mut);border-radius:20px;padding:1px 8px}
+@media(max-width:600px){.tab{flex:1;justify-content:center}}
+
+main{padding:24px 0 40px}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.mhead{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.mhead h2{font-size:26px;flex:1;text-transform:capitalize}
+.nav{width:44px;padding:0;font-size:20px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.wd{font-size:13px;color:var(--mut);text-align:center;font-weight:600;padding:4px 0}
+.day{min-height:92px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:6px;text-align:left;display:flex;flex-direction:column;gap:3px;font-weight:400;align-items:stretch;justify-content:flex-start}
+.day.out{opacity:.4}
+.day.we{background:var(--soft)}
+.day .n{font-weight:700;font-size:14px;display:flex;justify-content:space-between}
+.day.today .n span{background:var(--acc);color:#fff;border-radius:6px;padding:0 6px}
+.day.sel{border:2px solid var(--band);box-shadow:inset 0 0 0 1px var(--band)}
+@media(prefers-color-scheme:dark){.day.sel{border-color:#7f9cf0;box-shadow:none}}
+.chip{font-size:12px;line-height:1.3;background:var(--band);color:#fff;border-radius:5px;padding:2px 5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.chip.done{background:var(--soft);color:var(--mut);text-decoration:line-through}
+.more{font-size:12px;color:var(--mut)}
+.dots{display:none;gap:3px;flex-wrap:wrap}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--acc)}
+@media(max-width:600px){.day{min-height:56px;padding:4px}.chip,.more{display:none}.dots{display:flex}.mhead{flex-wrap:wrap}.mhead h2{font-size:24px;flex:1 0 100%;order:-1;margin-bottom:4px}#todayBtn{flex:1}.card{padding:12px}.cal{gap:3px}}
+@media(hover:hover){button:hover{border-color:var(--mut)}.day:hover{border-color:var(--band)}.go:hover{filter:brightness(1.08)}}
+
+.side{display:grid;gap:24px}
+.dhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.dhead h2{font-size:24px}
+.dhead span{color:var(--mut);font-size:14px}
+.ev{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.ev:first-of-type{border-top:0}
+.tick{width:26px;height:26px;margin:2px 0 0;accent-color:var(--acc);min-height:auto}
+.ev .t{font-weight:600;font-size:17px;overflow-wrap:anywhere}
+.ev.done .t{text-decoration:line-through;color:var(--mut)}
+.ev .h{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:800;color:var(--acc);font-size:15px}
+.meta{font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:4px 10px}
+.acts{display:flex;gap:4px}
+.ib{width:40px;min-height:40px;padding:0;display:grid;place-items:center;color:var(--mut)}
+.empty{color:var(--mut);padding:10px 0}
+.add h2{font-size:22px;margin-bottom:12px}
+.f{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
+.prim{background:var(--band);color:#fff;border-color:var(--band)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns .prim{flex:1}
+.note{font-size:13px;color:var(--mut);margin:12px 0 0}
+@media(max-width:600px){.ev{grid-template-columns:auto minmax(0,1fr)}.acts{grid-column:2}.ib{width:48px;min-height:44px}}
+@media(max-width:420px){.row{grid-template-columns:minmax(0,1fr)}}
+
+#noView{padding:24px 0 40px}
+.ngrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:24px;align-items:start}
+@media(max-width:860px){.ngrid{grid-template-columns:minmax(0,1fr)}}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw button{width:44px;padding:0;border-radius:50%;border:2px solid var(--line)}
+.sw button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 3px var(--panel)}
+.c0{--nb:var(--panel)}.c1{--nb:light-dark(#fff4c2,#3d3410)}.c2{--nb:light-dark(#fde7ef,#3a0f26)}.c3{--nb:light-dark(#e3ebff,#14306e)}.c4{--nb:light-dark(#dff5e8,#0f3524)}
+.sw button{background:var(--nb)}
+.nbar{display:flex;gap:10px;align-items:center;margin-bottom:14px}
+.nbar h2{font-size:24px;flex:1}
+.nbar input{max-width:260px}
+@media(max-width:600px){.nbar{flex-wrap:wrap}.nbar input{max-width:none}}
+.nlist{columns:2 260px;column-gap:14px}
+.nt{break-inside:avoid;margin-bottom:14px;background:var(--nb);border:1px solid var(--line);border-radius:14px;padding:14px}
+.nt h3{font-size:18px;margin-bottom:6px;overflow-wrap:anywhere;display:flex;gap:6px;align-items:flex-start}
+.nt h3 svg{flex:none;color:var(--acc);margin-top:1px}
+.nt .tx{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.nt .tx.clip{display:-webkit-box;-webkit-line-clamp:10;-webkit-box-orient:vertical;overflow:hidden}
+.nt .meta{margin-top:8px}
+.nt .acts{margin-top:8px}
+.nt .ib{background:transparent}
+.phs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px;margin:8px 0}
+.ph{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--soft);padding:0;border:1px solid var(--line);min-height:0}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .x{position:absolute;top:4px;right:4px;width:34px;min-height:34px;padding:0;border-radius:50%;background:#000b;color:#fff;border:0;font-size:18px;line-height:1}
+.ph.up{display:grid;place-items:center;font-size:13px;color:var(--mut);text-align:center;padding:4px}
+.phb{display:flex;gap:8px;flex-wrap:wrap}
+.phb button{flex:1 1 170px;white-space:nowrap;display:flex;gap:8px;align-items:center;justify-content:center}
+.ov.lb{background:#000e;grid-template-rows:minmax(0,1fr) auto;gap:10px}
+.lb img{max-width:100%;max-height:80vh;object-fit:contain;border-radius:8px;justify-self:center;align-self:center}
+.lbn{display:flex;gap:8px;justify-content:center;align-items:center;color:#fff}
+.lbn button{background:#ffffff1f;color:#fff;border-color:#ffffff40}
+.lbn .nav{width:48px;font-size:22px}
+
+.foot{padding:0 16px calc(32px + var(--sab));text-align:center}
+.foot button{border:0;background:transparent;color:var(--mut);font-weight:500;font-size:14px;text-decoration:underline}
+.ov{position:fixed;inset:0;background:#0009;display:none;place-items:center;padding:calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal));z-index:20}
+.ov.show{display:grid}
+.dlg{background:var(--panel);border-radius:18px;max-width:520px;width:100%;max-height:100%;overflow:auto;padding:20px;border:1px solid var(--line)}
+.dlg h2{font-size:24px;margin-bottom:6px}
+.dlg p{margin:6px 0 14px;color:var(--mut)}
+.alert{border-top:8px solid var(--acc)}
+.alert .big{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:800;font-size:28px;line-height:1.1;margin:8px 0;overflow-wrap:anywhere}
+.alert .when{color:var(--acc);font-weight:700}
+.bk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.bk b{display:block}
+.bk small{color:var(--mut)}
+.sec{margin-top:18px}
+.sec h3{font-size:17px;margin-bottom:6px}
+.toast{position:fixed;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);background:var(--band);color:#fff;border-radius:12px;padding:10px 12px 10px 16px;display:none;gap:10px;align-items:center;z-index:30;max-width:calc(100% - 24px);box-shadow:0 8px 24px #0006}
+.toast.show{display:flex}
+@media(max-width:600px){.toast{left:12px;right:12px;transform:none;max-width:none}}
+.dlg .btns button{flex:1 1 auto}
+.toast span{flex:1}
+.toast button{background:transparent;color:#ff8fb8;border:0;padding:0 8px;white-space:nowrap;flex:none}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.pick button{min-height:42px;padding:0 14px;border-radius:22px;font-weight:600}
+.pick button[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}
+@media(prefers-color-scheme:dark){.pick button[aria-pressed=true]{background:#7f9cf0;color:#070f26}}
+.err{color:var(--acc);font-weight:600;font-size:14px;min-height:1.2em;margin:6px 0 0}
+#cpOv .sec{margin-top:14px}
+.state{font-weight:600}
+.state.ok{color:var(--ok)}.state.ko{color:var(--acc)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>Agenda équipe</h1>
+      <div class="status"><span class="dot" id="dot"></span><span id="stat">Chargement…</span></div>
+      <button class="hbtn" id="setBtn" aria-label="Réglages et sauvegardes"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+    <div id="agHead">
+    <form class="ia" id="iaForm" autocomplete="off">
+      <textarea id="ia" rows="1" enterkeyhint="send" aria-label="Écrire une tâche en langage naturel" placeholder="Flocage camion MGS vendredi 10 à 9h00"></textarea>
+      <button class="go" id="go"><span class="l" id="goL">Ajouter</span><span class="s">Ajouter</span></button>
+    </form>
+    <p class="hint" id="hint">Écris comme tu parles. <b>« Pose enseigne Martin lundi 14h »</b> va dans l'agenda, <b>« prendre le perfo »</b> va dans les notes. S'il manque le jour ou l'heure, je te les demande.</p>
+    <div class="next" id="next" aria-label="Prochaines tâches"></div>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Sections"><div class="wrap" role="tablist">
+  <button class="tab" role="tab" id="tabAg" data-tab="agenda" aria-selected="true">Agenda</button>
+  <button class="tab" role="tab" id="tabNo" data-tab="notes" aria-selected="false">Notes <span class="c" id="nCount">0</span></button>
+</div></nav>
+
+<main id="agView">
+<div class="wrap grid">
+  <section class="card" aria-label="Calendrier du mois">
+    <div class="mhead">
+      <button class="nav" id="prev" aria-label="Mois précédent">‹</button>
+      <h2 id="mTitle"></h2>
+      <button id="todayBtn">Aujourd'hui</button>
+      <button class="nav" id="nextM" aria-label="Mois suivant">›</button>
+    </div>
+    <div class="cal" id="cal"></div>
+  </section>
+  <div class="side">
+    <section class="card" aria-live="polite">
+      <div class="dhead"><h2 id="dTitle"></h2><span id="dCount"></span></div>
+      <div id="dList"></div>
+      <p class="note" id="alNote">Les rappels sonnent sur ce téléphone, même quand l'appli est fermée. L'icône téléphone d'une tâche l'ajoute aussi au calendrier du téléphone.</p>
+    </section>
+  </div>
+</div>
+</main>
+
+<section id="noView" hidden>
+<div class="wrap ngrid">
+  <section class="card add" id="nCard">
+    <h2 id="nfTitle">Nouvelle note</h2>
+    <form class="f" id="nForm" autocomplete="off">
+      <label>Titre<input id="nT" placeholder="Ex. Fournisseurs vinyle"></label>
+      <label>Note<textarea id="nX" rows="6" placeholder="Codes, mesures, idées, infos clients…"></textarea></label>
+      <div id="phBox"><label id="phL">Photos</label>
+        <div class="phs" id="nPh" aria-labelledby="phL"></div>
+        <div class="phb" id="phBtns">
+          <button type="button" id="phCamB"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="4"/></svg>Prendre une photo</button>
+          <button type="button" id="phGalB"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 17 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/></svg>Depuis la galerie</button>
+          <input type="file" id="phCam" accept="image/*" capture="environment" hidden>
+          <input type="file" id="phGal" accept="image/*" multiple hidden>
+        </div>
+        <p class="note" style="margin-top:6px">Les photos restent sur ce téléphone.</p>
+      </div>
+      <div><label id="swL">Couleur</label><div class="sw" id="sw" role="group" aria-labelledby="swL">
+        <button type="button" class="c0" data-c="0" aria-label="Blanc" aria-pressed="true"></button>
+        <button type="button" class="c1" data-c="1" aria-label="Jaune" aria-pressed="false"></button>
+        <button type="button" class="c2" data-c="2" aria-label="Rose" aria-pressed="false"></button>
+        <button type="button" class="c3" data-c="3" aria-label="Bleu" aria-pressed="false"></button>
+        <button type="button" class="c4" data-c="4" aria-label="Vert" aria-pressed="false"></button>
+      </div></div>
+      <div class="btns"><button class="prim" id="nSave">Terminé, nouvelle note</button></div>
+      <div class="note" id="nState" aria-live="polite">La note s'enregistre toute seule pendant que tu écris.</div>
+    </form>
+    <p class="note">Les notes sont incluses dans les sauvegardes.</p>
+  </section>
+  <section>
+    <div class="nbar"><h2>Notes de l'équipe</h2><input type="search" id="nQ" placeholder="Rechercher…" aria-label="Rechercher dans les notes"></div>
+    <div class="nlist" id="nList"></div>
+  </section>
+</div>
+</section>
+
+<div class="foot"><button id="footSet">Réglages et sauvegardes</button></div>
+
+<div class="ov" id="edOv" role="dialog" aria-modal="true" aria-labelledby="fTitle">
+    <div class="dlg add" id="addCard">
+      <h2 id="fTitle">Modifier la tâche</h2>
+      <form class="f" id="form" autocomplete="off">
+        <label>Ce qu'il faut faire<input id="fT" required placeholder="Ex. Livraison bâche Garage Dupont"></label>
+        <div class="row">
+          <label>Date<input type="date" id="fD" required></label>
+          <label>Heure<input type="time" id="fH"></label>
+        </div>
+        <div class="row">
+          <label>Alerte
+            <select id="fR">
+              <option value="-1">Pas d'alerte</option>
+              <option value="0">À l'heure</option>
+              <option value="15">15 min avant</option>
+              <option value="30" selected>30 min avant</option>
+              <option value="60">1 h avant</option>
+              <option value="120">2 h avant</option>
+              <option value="1440">La veille</option>
+            </select>
+          </label>
+          <label>Pour qui<input id="fQ" placeholder="Ex. Nadine, atelier…"></label>
+        </div>
+        <label>Note<textarea id="fN" rows="2" placeholder="Adresse, matériel, contact…"></textarea></label>
+        <div class="btns"><button class="prim" id="fSave">Enregistrer</button><button type="button" id="fCancel">Annuler</button></div>
+      </form>
+    </div>
+</div>
+
+<div class="ov" id="cpOv" role="dialog" aria-modal="true" aria-labelledby="cpTitle">
+  <div class="dlg">
+    <h2 id="cpTitle">Il manque une info</h2>
+    <p id="cpSub"></p>
+    <label>Rendez-vous<input id="cpT"></label>
+    <div class="sec" id="cpDay"><h3>Quel jour ?</h3><div class="pick" id="cpDays"></div><input type="date" id="cpD" aria-label="Autre date"></div>
+    <div class="sec" id="cpHour"><h3>À quelle heure ?</h3><div class="pick" id="cpHours"></div><input type="time" id="cpH" aria-label="Autre heure"></div>
+    <p class="err" id="cpErr" aria-live="assertive"></p>
+    <div class="btns"><button class="prim" id="cpAdd">Ajouter à l'agenda</button><button id="cpNote">Mettre en note</button><button id="cpSkip">Annuler</button></div>
+  </div>
+</div>
+
+<div class="ov lb" id="lbOv" role="dialog" aria-modal="true" aria-label="Photo">
+  <img id="lbImg" alt="">
+  <div class="lbn"><button class="nav" id="lbPrev" aria-label="Photo précédente">‹</button><span id="lbCount"></span><button class="nav" id="lbNext" aria-label="Photo suivante">›</button><button id="lbClose">Fermer</button></div>
+</div>
+
+<div class="ov" id="alertOv" role="alertdialog" aria-modal="true" aria-labelledby="aTitle">
+  <div class="dlg alert">
+    <h2 id="aTitle">Rappel</h2>
+    <div class="big" id="aWhat"></div>
+    <div class="when" id="aWhen"></div>
+    <p id="aMeta"></p>
+    <div class="btns"><button class="prim" id="aOk">OK, vu</button><button id="aDone">C'est fait</button><button id="aSnooze">Dans 10 min</button></div>
+  </div>
+</div>
+
+<div class="ov" id="bkOv" role="dialog" aria-modal="true" aria-labelledby="bkTitle">
+  <div class="dlg">
+    <h2 id="bkTitle">Réglages et sauvegardes</h2>
+    <p>Tout s'enregistre automatiquement sur ce téléphone à chaque modification. En plus, une copie complète par jour est gardée 15 jours.</p>
+    <div class="btns"><button class="prim" id="bkClose">Fermer</button></div>
+
+    <div class="sec"><h3>Alertes</h3>
+      <p>Les rappels sonnent sur ce téléphone, même appli fermée. <span class="state" id="alState"></span></p>
+      <div class="btns"><button id="alOn">Activer les alertes</button><button id="alTest">Tester une alerte</button></div>
+    </div>
+
+    <div class="sec"><h3>IA (facultatif)</h3>
+      <p>Sans IA, l'appli comprend déjà les phrases simples (« pose enseigne Martin lundi 14h »). Avec une clé API Claude, les phrases plus libres sont mieux comprises. La clé reste sur ce téléphone ; chaque phrase envoyée est facturée sur ton compte API.</p>
+      <label>Clé API Claude<input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+      <div class="btns" style="margin-top:8px"><button id="aiSave">Enregistrer la clé</button><button id="aiDel">Retirer la clé</button></div>
+      <p class="note" id="aiState"></p>
+    </div>
+
+    <div class="sec"><h3>Sauvegardes internes</h3><div id="bkList"><div class="empty">Chargement…</div></div></div>
+
+    <div class="sec"><h3>Fichier de sauvegarde</h3>
+      <p>Pour garder une copie ailleurs (Drive, mail, WhatsApp) ou passer l'agenda sur un autre téléphone. Le fichier contient les tâches, les notes et leurs photos.</p>
+      <div class="btns"><button id="bkExport">Exporter une sauvegarde</button><button id="bkImport">Importer un fichier</button></div>
+      <input type="file" id="bkFile" hidden>
+    </div>
+
+    <div class="sec"><h3>Calendrier du téléphone</h3><p>Exporte toutes les tâches à venir avec leurs rappels, pour les ouvrir dans une autre application de calendrier.</p>
+      <div class="btns"><button id="bkIcs">Exporter les tâches à venir (.ics)</button></div>
+    </div>
+    <p class="note" id="appVer"></p>
+  </div>
+</div>
+
+<div class="ov" id="cfOv" role="dialog" aria-modal="true" aria-labelledby="cfTitle">
+  <div class="dlg"><h2 id="cfTitle">Confirmer</h2><p id="cfText"></p><div class="btns"><button class="prim" id="cfYes">Oui</button><button id="cfNo">Garder</button></div></div>
+</div>
+<div class="toast" id="toast" role="status"><span id="tMsg"></span><button id="tAct" hidden></button></div>
+
+<script src="app.js"></script>
+</body>
+</html>

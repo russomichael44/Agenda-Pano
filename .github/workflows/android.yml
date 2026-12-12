@@ -1,0 +1,103 @@
+name: APK Android
+
+# Compile l'application Android et publie l'APK dans « Releases ».
+# Se lance à chaque envoi de code, ou à la main (onglet Actions > APK Android > Run workflow).
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire l'appli web et la copier dans le projet Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Numéro de version
+        run: |
+          BASE=$(node -p "require('./package.json').version")
+          echo "VERSION_NAME=${BASE%.*}.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Vérifier la clé de signature
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            if ! keytool -list -keystore android/app/agenda-release.p12 -storetype PKCS12 -storepass "$ANDROID_KEYSTORE_PASSWORD" > /dev/null 2>&1; then
+              echo "::error::Le secret ANDROID_KEYSTORE_PASSWORD ne déverrouille pas la clé android/app/agenda-release.p12. Vérifie le mot de passe."
+              exit 1
+            fi
+            echo "SIGNATURE=definitive" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret ANDROID_KEYSTORE_PASSWORD absent : APK signé avec une clé de test temporaire. Ajoute le secret pour que les mises à jour s'installent par-dessus l'ancienne version."
+            echo "SIGNATURE=provisoire" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compiler l'APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Agenda-equipe.apk"
+
+      - name: Garder l'APK comme artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Agenda-equipe-${{ env.VERSION_NAME }}
+          path: Agenda-equipe.apk
+
+      - name: Publier dans Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${VERSION_NAME}"
+          if [ "$SIGNATURE" = "definitive" ]; then
+            SIGN_TXT="Signée avec la clé définitive : cette version s'installe par-dessus la précédente, sans perdre les données."
+          else
+            SIGN_TXT="⚠️ Signature provisoire (secret ANDROID_KEYSTORE_PASSWORD absent) : pour installer une version suivante, il faudra désinstaller celle-ci. Exporte d'abord une sauvegarde depuis Réglages et sauvegardes."
+          fi
+          cat > notes.md <<NOTES
+          **Agenda équipe ${VERSION_NAME}** – application Android.
+
+          **Installer** : sur le téléphone, ouvre cette page, touche **Agenda-equipe.apk** dans « Assets », puis ouvre le fichier téléchargé. Android demande d'autoriser l'installation depuis ton navigateur : accepte, puis touche **Installer**.
+
+          ${SIGN_TXT}
+
+          Code source : commit ${GITHUB_SHA::7} (branche ${GITHUB_REF_NAME}).
+          NOTES
+          gh release create "$TAG" Agenda-equipe.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Agenda équipe ${VERSION_NAME}" \
+            --notes-file notes.md \
+            --latest

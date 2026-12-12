@@ -1,0 +1,19 @@
+{
+  "appId": "com.agendaequipe.app",
+  "appName": "Agenda équipe",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0b1f4b"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_agenda",
+      "iconColor": "#e0115f"
+    }
+  }
+}
