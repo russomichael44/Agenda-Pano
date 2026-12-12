@@ -57,6 +57,27 @@ public class AgendaNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /** L'appli à l'écran affiche elle-même les alertes en retard (le service ne les double pas). */
+    @Override
+    public void load() {
+        BackgroundSync.appVisible = true;
+    }
+
+    @Override
+    protected void handleOnResume() {
+        BackgroundSync.appVisible = true;
+    }
+
+    @Override
+    protected void handleOnPause() {
+        BackgroundSync.appVisible = false;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        BackgroundSync.appVisible = false;
+    }
+
     /** L'appli est-elle exemptée de l'optimisation de batterie (travail en arrière-plan non bridé) ? */
     @PluginMethod
     public void batteryStatus(PluginCall call) {

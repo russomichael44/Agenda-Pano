@@ -6,8 +6,9 @@ import android.content.Intent;
 import android.util.Log;
 
 /**
- * Alertes programmées par BackgroundSync, et remise en place des alertes après un redémarrage
- * du téléphone ou une mise à jour de l'appli (les alarmes Android sont alors effacées).
+ * Alertes programmées par BackgroundSync, alarme de contrôle (toutes les 15 min), et remise en
+ * place des alertes et de la connexion en direct après un redémarrage du téléphone ou une mise à
+ * jour de l'appli (les alarmes Android sont alors effacées).
  */
 public class ReminderReceiver extends BroadcastReceiver {
 
@@ -22,8 +23,10 @@ public class ReminderReceiver extends BroadcastReceiver {
             try {
                 if (BackgroundSync.ACTION_RAPPEL.equals(action)) {
                     BackgroundSync.onAlarm(c, id, key);
+                } else if (BackgroundSync.ACTION_WATCH.equals(action)) {
+                    BackgroundSync.onWatch(c);
                 } else if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
-                    BackgroundSync.replan(c);
+                    BackgroundSync.restore(c);
                 }
             } catch (Throwable t) {
                 Log.w(BackgroundSync.TAG, "échec de l'alerte", t);

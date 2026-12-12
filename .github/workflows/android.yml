@@ -127,8 +127,8 @@ jobs:
 
   release:
     needs: [apk, windows]
-    # l'APK est publié même si la version Windows a échoué
-    if: ${{ !cancelled() && needs.apk.result == 'success' }}
+    # l'APK est publié même si la version Windows a échoué ; rien n'est publié pour un envoi « [essai] »
+    if: ${{ !cancelled() && needs.apk.result == 'success' && !contains(github.event.head_commit.message, '[essai]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

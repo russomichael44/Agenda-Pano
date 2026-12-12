@@ -13,6 +13,8 @@ public class SyncJobService extends JobService {
         new Thread(() -> {
             try {
                 BackgroundSync.run(c, true);
+                // relance la connexion en direct si Android l'a arrêtée (refusé sans exemption : sans effet)
+                if (BackgroundSync.configured(c)) LiveSyncService.start(c, false);
             } catch (Throwable t) {
                 Log.w(BackgroundSync.TAG, "échec du travail périodique", t);
             } finally {

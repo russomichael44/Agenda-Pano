@@ -37,8 +37,9 @@ import java.util.Set;
  * Rappels même quand l'appli est fermée, pour les tâches et les notes avec rappel ajoutées ou
  * modifiées sur un autre appareil.
  *
- * Un travail périodique (JobScheduler, environ toutes les 15 minutes quand le réseau est là) lit
- * dans la base les tâches et les notes modifiées depuis la dernière réception de l'appli, puis :
+ * Les nouveautés arrivent en direct par LiveSyncService (connexion permanente à la base, avec une
+ * notification discrète), et sont rattrapées par une lecture de la base toutes les 15 minutes
+ * environ (alarme de contrôle + JobScheduler) si la connexion a été coupée. À chaque nouveauté :
  * - programme une alerte pour chaque tâche ou rappel de note nouveau ou déplacé (ReminderReceiver) ;
  * - affiche tout de suite celles dont l'heure d'alerte est déjà passée (jusqu'à 2 h après le début) ;
  * - annule les alertes programmées par l'appli pour des tâches supprimées, faites ou déplacées.
@@ -52,8 +53,12 @@ public final class BackgroundSync {
     static final String TAG = "AgendaFond";
     static final String CH = "rappels-popup";                       // canal des rappels créé par l'appli (app.js)
     static final String ACTION_RAPPEL = "com.agendaequipe.app.RAPPEL";
+    static final String ACTION_WATCH = "com.agendaequipe.app.CONTROLE";
     static final int JOB_ID = 4471;
+    static final int WATCH_ID = 4473;
     static final long PERIOD = 15 * 60 * 1000L;
+    /** l'appli est à l'écran : elle affiche elle-même les alertes en retard */
+    static volatile boolean appVisible = false;
     private static final String CAP_PUBLISHER = "com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher";
 
     // données de l'appli, recopiées par app.js dans les préférences Capacitor
@@ -62,12 +67,14 @@ public final class BackgroundSync {
     // mémoire du service
     private static final String BG_PREFS = "AgendaFond";
     // tables lues dans la base : tâches et notes (les notes peuvent avoir un rappel)
-    private static final String[] COLS = {"events", "notes"};
+    static final String[] COLS = {"events", "notes"};
     private static final Object LOCK = new Object();
 
     /* ---------- marche / arrêt ---------- */
 
     public static void enable(Context c) {
+        watch(c);
+        LiveSyncService.start(c, false);
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (js == null || js.getPendingJob(JOB_ID) != null) return;
         JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(c, SyncJobService.class))
@@ -85,26 +92,97 @@ public final class BackgroundSync {
     public static void disable(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (js != null) js.cancel(JOB_ID);
+        LiveSyncService.stop(c);
         synchronized (LOCK) {
             SharedPreferences bg = bg(c);
             AlarmManager am = c.getSystemService(AlarmManager.class);
             for (int nid : ints(bg.getString("alarms", "[]"))) cancelOwn(c, am, nid);
+            PendingIntent w = watchIntent(c, PendingIntent.FLAG_NO_CREATE);
+            if (w != null) {
+                if (am != null) am.cancel(w);
+                w.cancel();
+            }
             bg.edit().clear().commit();
         }
     }
 
+    /** Synchronisation réglée dans l'appli ? */
+    public static boolean configured(Context c) {
+        JSONObject sync = AgendaPlan.parseObj(app(c).getString(K_SYNC, null));
+        JSONObject cfg = sync == null ? null : sync.optJSONObject("cfg");
+        return cfg != null && AgendaPlan.str(sync, "code").length() >= 20 && !AgendaPlan.str(cfg, "projectId").isEmpty();
+    }
+
+    /* ---------- alarme de contrôle (toutes les 15 min, même téléphone en veille) ---------- */
+
+    private static PendingIntent watchIntent(Context c, int flag) {
+        Intent i = new Intent(c, ReminderReceiver.class).setAction(ACTION_WATCH);
+        return PendingIntent.getBroadcast(c, WATCH_ID, i, flag | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Programme le prochain contrôle : rattrapage dans la base et relance de la connexion en direct. */
+    public static void watch(Context c) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am == null) return;
+        PendingIntent pi = watchIntent(c, PendingIntent.FLAG_UPDATE_CURRENT);
+        long at = System.currentTimeMillis() + PERIOD;
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (RuntimeException e) {
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } catch (RuntimeException e2) {
+                Log.w(TAG, "contrôle impossible à programmer", e2);
+            }
+        }
+    }
+
+    /** L'alarme de contrôle sonne. */
+    public static void onWatch(Context c) {
+        if (!configured(c)) {
+            disable(c);
+            return;
+        }
+        watch(c);
+        // le service fait le rattrapage puis relance sa connexion ; s'il ne peut pas démarrer, on rattrape ici
+        if (!LiveSyncService.start(c, true)) run(c, true);
+    }
+
+    /** Après un redémarrage du téléphone ou une mise à jour : alertes, contrôle et connexion en direct. */
+    public static void restore(Context c) {
+        if (!configured(c)) return;
+        watch(c);
+        LiveSyncService.start(c, false);
+        replan(c);
+    }
+
     /* ---------- travail périodique ---------- */
 
-    /** Lit les nouveautés dans la base (si fetch) puis remet les alertes à jour. */
-    public static void run(Context c, boolean fetch) {
+    /** Réglages de la base et point de départ de la lecture, pour chaque table. */
+    static final class Live {
+        String projectId, apiKey, appId, code, emu, base;
+        final long[] s = new long[COLS.length];
+        final int[] n = new int[COLS.length];
+    }
+
+    /**
+     * Réglages de la synchronisation (null si elle est arrêtée dans l'appli) et dernier instant reçu
+     * pour chaque table. Les nouveautés gardées repartent de zéro dès que l'appli a reçu des
+     * nouveautés (elle les a dans sa copie locale).
+     */
+    static Live prepare(Context c) {
         SharedPreferences app = app(c), bg = bg(c);
         JSONObject sync = AgendaPlan.parseObj(app.getString(K_SYNC, null));
         JSONObject cfg = sync == null ? null : sync.optJSONObject("cfg");
         String code = sync == null ? "" : AgendaPlan.str(sync, "code");
-        if (cfg == null || code.length() < 20 || AgendaPlan.str(cfg, "projectId").isEmpty()) {
-            disable(c);   // synchronisation arrêtée dans l'appli
-            return;
-        }
+        if (cfg == null || code.length() < 20 || AgendaPlan.str(cfg, "projectId").isEmpty()) return null;
+        Live l = new Live();
+        l.projectId = AgendaPlan.str(cfg, "projectId");
+        l.apiKey = AgendaPlan.str(cfg, "apiKey");
+        l.appId = AgendaPlan.str(cfg, "appId");
+        l.emu = AgendaPlan.str(cfg, "emu");   // essais uniquement : émulateur Firestore « hôte:port »
+        l.code = code;
         // dernier instant reçu par l'appli, pour chaque table
         JSONObject last = sync.optJSONObject("last");
         long[] appS = new long[COLS.length];
@@ -116,44 +194,60 @@ public final class BackgroundSync {
             appN[i] = t == null ? 0 : t.optInt("n", 0);
             base.append('|').append(appS[i]).append('.').append(appN[i]);
         }
-        // repartir de zéro dès que l'appli a reçu des nouveautés (elle les a dans sa copie locale)
-        final String b = base.toString();
-        long[] curS = new long[COLS.length];
-        int[] curN = new int[COLS.length];
+        l.base = base.toString();
         synchronized (LOCK) {
-            if (!b.equals(bg.getString("base", ""))) {
-                SharedPreferences.Editor ed = bg.edit().putString("base", b).putString("docs", "{}");
+            if (!l.base.equals(bg.getString("base", ""))) {
+                SharedPreferences.Editor ed = bg.edit().putString("base", l.base).putString("docs", "{}");
                 for (int i = 0; i < COLS.length; i++) ed.putLong("s_" + COLS[i], appS[i]).putInt("n_" + COLS[i], appN[i]);
                 ed.commit();
             }
             for (int i = 0; i < COLS.length; i++) {
-                curS[i] = bg.getLong("s_" + COLS[i], appS[i]);
-                curN[i] = bg.getInt("n_" + COLS[i], appN[i]);
+                l.s[i] = bg.getLong("s_" + COLS[i], appS[i]);
+                l.n[i] = bg.getInt("n_" + COLS[i], appN[i]);
             }
         }
-        if (fetch) {
-            String url = AgendaPlan.queryUrl("https://firestore.googleapis.com", AgendaPlan.str(cfg, "projectId"), code, AgendaPlan.str(cfg, "apiKey"));
-            for (int i = 0; i < COLS.length; i++) {
-                String col = COLS[i];
-                try {
-                    List<AgendaPlan.Doc> got = AgendaPlan.fetchSince(url, col, curS[i], curN[i], 300, 5);
-                    synchronized (LOCK) {
-                        if (b.equals(bg.getString("base", "")) && !got.isEmpty()) {
-                            JSONObject docs = obj(bg.getString("docs", "{}"));
-                            long s = bg.getLong("s_" + col, appS[i]);
-                            int n = bg.getInt("n_" + col, appN[i]);
-                            for (AgendaPlan.Doc d : got) {
-                                docs.put(col + "/" + d.id, d.data);
-                                if (d.s > s || (d.s == s && d.n > n)) {
-                                    s = d.s;
-                                    n = d.n;
-                                }
-                            }
-                            bg.edit().putString("docs", docs.toString()).putLong("s_" + col, s).putInt("n_" + col, n).commit();
-                        }
+        return l;
+    }
+
+    /** Garde des documents reçus (lecture périodique ou connexion en direct) et avance le curseur. */
+    static void ingest(Context c, String base, String col, List<AgendaPlan.Doc> got) {
+        if (got.isEmpty()) return;
+        synchronized (LOCK) {
+            SharedPreferences bg = bg(c);
+            if (!base.equals(bg.getString("base", ""))) return;   // l'appli a repris la main entre-temps
+            JSONObject docs = obj(bg.getString("docs", "{}"));
+            long s = bg.getLong("s_" + col, 0);
+            int n = bg.getInt("n_" + col, 0);
+            try {
+                for (AgendaPlan.Doc d : got) {
+                    docs.put(col + "/" + d.id, d.data);
+                    if (d.s > s || (d.s == s && d.n > n)) {
+                        s = d.s;
+                        n = d.n;
                     }
+                }
+            } catch (JSONException e) {
+                return;
+            }
+            bg.edit().putString("docs", docs.toString()).putLong("s_" + col, s).putInt("n_" + col, n).commit();
+        }
+    }
+
+    /** Lit les nouveautés dans la base (si fetch) puis remet les alertes à jour. */
+    public static void run(Context c, boolean fetch) {
+        Live l = prepare(c);
+        if (l == null) {
+            disable(c);   // synchronisation arrêtée dans l'appli
+            return;
+        }
+        if (fetch) {
+            String host = l.emu.isEmpty() ? "https://firestore.googleapis.com" : "http://" + l.emu;
+            String url = AgendaPlan.queryUrl(host, l.projectId, l.code, l.apiKey);
+            for (int i = 0; i < COLS.length; i++) {
+                try {
+                    ingest(c, l.base, COLS[i], AgendaPlan.fetchSince(url, COLS[i], l.s[i], l.n[i], 300, 5));
                 } catch (Exception e) {
-                    Log.w(TAG, "lecture de la base impossible (" + col + ") : " + e.getMessage());
+                    Log.w(TAG, "lecture de la base impossible (" + COLS[i] + ") : " + e.getMessage());
                 }
             }
         }
@@ -180,6 +274,7 @@ public final class BackgroundSync {
                 if (setAlarm(c, am, a)) set.put(a.nid);
             }
             for (AgendaPlan.Alarm a : plan.now) {
+                if (appVisible) break;   // l'appli ouverte affiche elle-même les alertes en retard
                 String body = AgendaPlan.body(a.event, AgendaPlan.lateText(a.event, now, zone));
                 if (post(c, a, body)) notified.add(a.key);
             }
