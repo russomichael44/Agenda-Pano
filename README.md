@@ -128,12 +128,16 @@ Ensuite, tout est automatique :
   - PC : dès que la tâche arrive (l'agenda tourne en permanence dans la zone de notification
     et démarre avec Windows) ;
   - téléphone, appli ouverte ou en arrière-plan : dès que la tâche arrive ;
-  - téléphone, appli fermée : le téléphone vérifie la base en arrière-plan toutes les 15 minutes
-    environ et programme les alertes des nouvelles tâches ; une tâche apprise après l'heure de
-    son alerte sonne tout de suite (jusqu'à 2 h après son début). Une tâche supprimée, faite ou
-    déplacée sur un autre appareil ne sonne plus à l'ancienne heure. Pour que cette vérification
-    ne soit pas bridée, touche « Autoriser en arrière-plan » (Réglages et sauvegardes > Alertes)
-    et accepte ;
+  - téléphone, appli fermée (même téléphone en veille) : une connexion en direct reste ouverte
+    avec la base, signalée par une notification discrète « Alertes de l'équipe actives » ; la
+    tâche arrive en quelques secondes et son alerte est programmée tout de suite. Si la connexion
+    a été coupée (pas de réseau, téléphone redémarré…), un contrôle toutes les 15 minutes la
+    relance et rattrape ce qui a été manqué ; une tâche apprise après l'heure de son alerte sonne
+    tout de suite (jusqu'à 2 h après son début). Une tâche supprimée, faite ou déplacée sur un
+    autre appareil ne sonne plus à l'ancienne heure. Pour que la connexion ne soit pas coupée par
+    l'économie de batterie, touche « Autoriser en arrière-plan » (Réglages et sauvegardes >
+    Alertes) et accepte. La notification discrète peut être masquée (appui long dessus >
+    désactiver « Alertes de l'équipe en direct ») : les alertes continuent ;
 - une tâche marquée « C'est fait » (ou un rappel de note réglé) sur un appareil ne sonne plus
   sur les autres, et son alerte se ferme si elle était affichée ;
 - avec le prénom renseigné, les tâches et notes affichent qui les a ajoutées ou modifiées ;
@@ -195,7 +199,7 @@ Structure :
 | `firestore.rules` | Règles de sécurité à publier dans la base Firestore |
 | `scripts/build.mjs` | Produit `www/app.js` (esbuild) et copie les polices dans `www/fonts` |
 | `scripts/make_icons.py` | Refait l'icône, l'écran de démarrage et le son des rappels |
-| `android/` | Projet Android (Capacitor 9) ; module natif dans `android/app/src/main/java/com/agendaequipe/app/` : `AgendaNativePlugin.java` (calendrier, réglages), `BackgroundSync.java` + `AgendaPlan.java` (vérification de la base appli fermée et alertes des tâches ajoutées ailleurs), `SyncJobService.java`, `ReminderReceiver.java` |
+| `android/` | Projet Android (Capacitor 9) ; module natif dans `android/app/src/main/java/com/agendaequipe/app/` : `AgendaNativePlugin.java` (calendrier, réglages), `LiveSyncService.java` (connexion en direct à la base, appli fermée), `BackgroundSync.java` + `AgendaPlan.java` (rattrapage et alertes des tâches ajoutées ailleurs), `SyncJobService.java`, `ReminderReceiver.java` ; essai automatique sur émulateur : `scripts/test-android-live.sh` (workflow « Essai des alertes Android ») |
 | `desktop/` | Application Windows (Electron) : `main.cjs` (fenêtre, zone de notification, notifications, mises à jour), `preload.cjs`, configuration de l'installateur dans `package.json` |
 | `.github/workflows/android.yml` | Compilation de l'APK et de l'installateur Windows, publication dans Releases |
 
