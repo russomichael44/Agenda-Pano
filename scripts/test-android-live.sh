@@ -43,7 +43,7 @@ if adb shell "run-as $PKG cat shared_prefs/CapacitorStorage.xml" | grep -q '&quo
 adb shell settings put global always_finish_activities 1
 adb shell input keyevent KEYCODE_HOME
 sleep 5
-if adb shell dumpsys activity activities | grep -q "$PKG/.MainActivity"; then ko "l'écran de l'appli est encore là"; else ok "appli fermée (écran détruit)"; fi
+if adb shell dumpsys activity activities | grep -E "Hist #|mResumedActivity|mFocusedApp" | grep -q "$PKG"; then ko "l'écran de l'appli est encore là"; adb shell dumpsys activity activities | grep -n "$PKG" | head; else ok "appli fermée (écran détruit)"; fi
 adb shell dumpsys battery unplug
 adb shell dumpsys deviceidle force-idle
 adb shell dumpsys deviceidle get deep
@@ -65,7 +65,10 @@ adb shell dumpsys deviceidle get deep
 adb logcat -d -s AgendaFond:* | grep -q "reçu en direct" && ok "nouveautés reçues en direct pendant la veille" || ko "rien reçu en direct"
 notif() { adb shell dumpsys notification --noredact | grep -c "$1" || true; }
 [ "$(notif 'Essai en retard')" -gt 0 ] && ok "alerte en retard affichée tout de suite" || ko "alerte en retard absente"
-adb shell dumpsys alarm | grep -A2 "$PKG" | grep -E "RAPPEL|CONTROLE|act=" | head -10
+ALM=$(adb shell dumpsys alarm)
+echo "alarmes du service : $(echo "$ALM" | grep -cE '^ *tag=.walarm.:com.agendaequipe.app.RAPPEL') rappel(s), $(echo "$ALM" | grep -cE '^ *tag=.walarm.:com.agendaequipe.app.CONTROLE') contrôle"
+[ "$(echo "$ALM" | grep -cE '^ *tag=.walarm.:com.agendaequipe.app.RAPPEL')" -ge 2 ] && ok "alertes programmées par le service (tâche + note)" || ko "alertes non programmées par le service"
+[ "$(echo "$ALM" | grep -cE '^ *tag=.*TimedNotificationPublisher')" -eq 0 ] && ok "aucune alerte programmée par l'appli (fermée) : c'est bien le service" || echo "INFO l'appli a aussi programmé des alertes"
 
 # attendre l'heure de l'alerte (+ marge)
 WAIT=$((AL - $(adb shell date +%s | tr -d '\r') + 40)); [ $WAIT -gt 0 ] && sleep $WAIT
