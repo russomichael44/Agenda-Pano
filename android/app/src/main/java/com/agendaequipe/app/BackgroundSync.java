@@ -34,11 +34,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Rappels même quand l'appli est fermée, pour les tâches ajoutées ou modifiées sur un autre appareil.
+ * Rappels même quand l'appli est fermée, pour les tâches et les notes avec rappel ajoutées ou
+ * modifiées sur un autre appareil.
  *
  * Un travail périodique (JobScheduler, environ toutes les 15 minutes quand le réseau est là) lit
- * dans la base les tâches modifiées depuis la dernière réception de l'appli, puis :
- * - programme une alerte pour chaque tâche nouvelle ou déplacée (ReminderReceiver) ;
+ * dans la base les tâches et les notes modifiées depuis la dernière réception de l'appli, puis :
+ * - programme une alerte pour chaque tâche ou rappel de note nouveau ou déplacé (ReminderReceiver) ;
  * - affiche tout de suite celles dont l'heure d'alerte est déjà passée (jusqu'à 2 h après le début) ;
  * - annule les alertes programmées par l'appli pour des tâches supprimées, faites ou déplacées.
  * À l'ouverture, l'appli reçoit ces modifications et reprend la main sur ses propres alertes.
@@ -60,6 +61,8 @@ public final class BackgroundSync {
     private static final String K_SYNC = "agendaEquipe.sync", K_LS = "agendaEquipe.v1", K_OUT = "agendaEquipe.outbox";
     // mémoire du service
     private static final String BG_PREFS = "AgendaFond";
+    // tables lues dans la base : tâches et notes (les notes peuvent avoir un rappel)
+    private static final String[] COLS = {"events", "notes"};
     private static final Object LOCK = new Object();
 
     /* ---------- marche / arrêt ---------- */
@@ -102,41 +105,56 @@ public final class BackgroundSync {
             disable(c);   // synchronisation arrêtée dans l'appli
             return;
         }
-        JSONObject ev = sync.optJSONObject("last") == null ? null : sync.optJSONObject("last").optJSONObject("events");
-        long ls = ev == null ? 0 : ev.optLong("s", 0);
-        int ln = ev == null ? 0 : ev.optInt("n", 0);
-        // repartir de zéro dès que l'appli a reçu de nouvelles tâches (elle les a dans sa copie locale)
-        String base = code + "|" + ls + "." + ln;
-        long cs;
-        int cn;
+        // dernier instant reçu par l'appli, pour chaque table
+        JSONObject last = sync.optJSONObject("last");
+        long[] appS = new long[COLS.length];
+        int[] appN = new int[COLS.length];
+        StringBuilder base = new StringBuilder(code);
+        for (int i = 0; i < COLS.length; i++) {
+            JSONObject t = last == null ? null : last.optJSONObject(COLS[i]);
+            appS[i] = t == null ? 0 : t.optLong("s", 0);
+            appN[i] = t == null ? 0 : t.optInt("n", 0);
+            base.append('|').append(appS[i]).append('.').append(appN[i]);
+        }
+        // repartir de zéro dès que l'appli a reçu des nouveautés (elle les a dans sa copie locale)
+        final String b = base.toString();
+        long[] curS = new long[COLS.length];
+        int[] curN = new int[COLS.length];
         synchronized (LOCK) {
-            if (!base.equals(bg.getString("base", ""))) {
-                bg.edit().putString("base", base).putString("docs", "{}").putLong("cs", ls).putInt("cn", ln).commit();
+            if (!b.equals(bg.getString("base", ""))) {
+                SharedPreferences.Editor ed = bg.edit().putString("base", b).putString("docs", "{}");
+                for (int i = 0; i < COLS.length; i++) ed.putLong("s_" + COLS[i], appS[i]).putInt("n_" + COLS[i], appN[i]);
+                ed.commit();
             }
-            cs = bg.getLong("cs", ls);
-            cn = bg.getInt("cn", ln);
+            for (int i = 0; i < COLS.length; i++) {
+                curS[i] = bg.getLong("s_" + COLS[i], appS[i]);
+                curN[i] = bg.getInt("n_" + COLS[i], appN[i]);
+            }
         }
         if (fetch) {
-            try {
-                String url = AgendaPlan.queryUrl("https://firestore.googleapis.com", AgendaPlan.str(cfg, "projectId"), code, AgendaPlan.str(cfg, "apiKey"));
-                List<AgendaPlan.Doc> got = AgendaPlan.fetchSince(url, cs, cn, 300, 5);
-                synchronized (LOCK) {
-                    if (base.equals(bg.getString("base", "")) && !got.isEmpty()) {
-                        JSONObject docs = obj(bg.getString("docs", "{}"));
-                        long s = bg.getLong("cs", ls);
-                        int n = bg.getInt("cn", ln);
-                        for (AgendaPlan.Doc d : got) {
-                            docs.put(d.id, d.data);
-                            if (d.s > s || (d.s == s && d.n > n)) {
-                                s = d.s;
-                                n = d.n;
+            String url = AgendaPlan.queryUrl("https://firestore.googleapis.com", AgendaPlan.str(cfg, "projectId"), code, AgendaPlan.str(cfg, "apiKey"));
+            for (int i = 0; i < COLS.length; i++) {
+                String col = COLS[i];
+                try {
+                    List<AgendaPlan.Doc> got = AgendaPlan.fetchSince(url, col, curS[i], curN[i], 300, 5);
+                    synchronized (LOCK) {
+                        if (b.equals(bg.getString("base", "")) && !got.isEmpty()) {
+                            JSONObject docs = obj(bg.getString("docs", "{}"));
+                            long s = bg.getLong("s_" + col, appS[i]);
+                            int n = bg.getInt("n_" + col, appN[i]);
+                            for (AgendaPlan.Doc d : got) {
+                                docs.put(col + "/" + d.id, d.data);
+                                if (d.s > s || (d.s == s && d.n > n)) {
+                                    s = d.s;
+                                    n = d.n;
+                                }
                             }
+                            bg.edit().putString("docs", docs.toString()).putLong("s_" + col, s).putInt("n_" + col, n).commit();
                         }
-                        bg.edit().putString("docs", docs.toString()).putLong("cs", s).putInt("cn", n).commit();
                     }
+                } catch (Exception e) {
+                    Log.w(TAG, "lecture de la base impossible (" + col + ") : " + e.getMessage());
                 }
-            } catch (Exception e) {
-                Log.w(TAG, "lecture de la base impossible : " + e.getMessage());
             }
         }
         replan(c);
@@ -149,8 +167,8 @@ public final class BackgroundSync {
             if (bg.getString("base", "").isEmpty()) return;
             ZoneId zone = ZoneId.systemDefault();
             long now = System.currentTimeMillis();
-            Map<String, JSONObject> local = AgendaPlan.localEvents(app.getString(K_LS, null), zone);
-            Map<String, JSONObject> merged = AgendaPlan.merged(local, AgendaPlan.outboxIds(app.getString(K_OUT, null)), obj(bg.getString("docs", "{}")), zone);
+            Map<String, JSONObject> local = AgendaPlan.localItems(app.getString(K_LS, null), zone);
+            Map<String, JSONObject> merged = AgendaPlan.merged(local, AgendaPlan.outboxKeys(app.getString(K_OUT, null)), obj(bg.getString("docs", "{}")), zone);
             Set<String> notified = strings(bg.getString("notified", "[]"));
             AgendaPlan.Plan plan = AgendaPlan.plan(local, merged, notified, now, zone);
 
@@ -176,12 +194,13 @@ public final class BackgroundSync {
             SharedPreferences app = app(c), bg = bg(c);
             if (bg.getString("base", "").isEmpty()) return;
             ZoneId zone = ZoneId.systemDefault();
-            Map<String, JSONObject> local = AgendaPlan.localEvents(app.getString(K_LS, null), zone);
-            Map<String, JSONObject> merged = AgendaPlan.merged(local, AgendaPlan.outboxIds(app.getString(K_OUT, null)), obj(bg.getString("docs", "{}")), zone);
+            Map<String, JSONObject> local = AgendaPlan.localItems(app.getString(K_LS, null), zone);
+            Map<String, JSONObject> merged = AgendaPlan.merged(local, AgendaPlan.outboxKeys(app.getString(K_OUT, null)), obj(bg.getString("docs", "{}")), zone);
             Set<String> notified = strings(bg.getString("notified", "[]"));
-            JSONObject e = merged.get(id);
-            // toujours la même tâche, à la même heure, pas faite, et pas déjà prise en charge par l'appli
-            if (key.equals(AgendaPlan.activeKey(e)) && !key.equals(AgendaPlan.activeKey(local.get(id))) && !notified.contains(key)) {
+            String mk = AgendaPlan.mapKey(key, id);
+            JSONObject e = merged.get(mk);
+            // toujours le même élément, à la même heure, pas fait, et pas déjà pris en charge par l'appli
+            if (key.equals(AgendaPlan.activeKey(e)) && !key.equals(AgendaPlan.activeKey(local.get(mk))) && !notified.contains(key)) {
                 AgendaPlan.Alarm a = new AgendaPlan.Alarm(e, key, System.currentTimeMillis());
                 if (post(c, a, AgendaPlan.body(e, AgendaPlan.whenText(e)))) notified.add(key);
             }
@@ -274,8 +293,10 @@ public final class BackgroundSync {
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         try {
-            JSONObject src = new JSONObject().put("id", a.nid).put("title", title).put("body", body)
-                    .put("extra", new JSONObject().put("id", a.id).put("date", e.optString("date")).put("key", a.key));
+            JSONObject extra = new JSONObject().put("id", a.id).put("key", a.key);
+            if (AgendaPlan.isNote(e)) extra.put("note", true);
+            else extra.put("date", e.optString("date"));
+            JSONObject src = new JSONObject().put("id", a.nid).put("title", title).put("body", body).put("extra", extra);
             open.putExtra("LocalNotificationId", a.nid)
                     .putExtra("LocalNotificationUserAction", "tap")
                     .putExtra("LocalNotficationObject", src.toString());

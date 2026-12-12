@@ -35,6 +35,11 @@ import java.util.regex.Pattern;
  *
  * Les calculs (heure de début, clé et numéro d'alerte, textes) reprennent exactement ceux
  * de src/app.js pour que les deux côtés désignent les mêmes rappels.
+ *
+ * Tâches et notes avec un rappel sont ramenées à la même forme : {id, kind ("e" ou "n"), titre,
+ * date, heure, rappel (avance en minutes), qui, note (texte affiché), fait}. Une note sans rappel
+ * compte comme « faite » (rien à faire sonner). Les tables sont indexées comme la file d'envoi de
+ * l'appli : « events/<id> » et « notes/<id> ».
  */
 public final class AgendaPlan {
 
@@ -68,10 +73,26 @@ public final class AgendaPlan {
         return e.optString("id") + "@" + e.optString("date") + e.optString("heure") + "/" + num(e.optDouble("rappel", 30));
     }
 
-    /** Clé de l'alerte si la tâche doit sonner (pas faite, alerte demandée), sinon null. */
+    static boolean isNote(JSONObject e) {
+        return "n".equals(e.optString("kind"));
+    }
+
+    /** noteKey() de app.js : n:id@date+heure. */
+    public static String noteKey(JSONObject n) {
+        return "n:" + n.optString("id") + "@" + n.optString("date") + n.optString("heure");
+    }
+
+    /** Clé de l'alerte si l'élément doit sonner (tâche pas faite avec alerte, note avec rappel), sinon null. */
     public static String activeKey(JSONObject e) {
-        if (e == null || e.optBoolean("fait", false) || e.optDouble("rappel", 30) < 0) return null;
+        if (e == null || e.optBoolean("fait", false)) return null;
+        if (isNote(e)) return noteKey(e);
+        if (e.optDouble("rappel", 30) < 0) return null;
         return alertKey(e);
+    }
+
+    /** Table où chercher l'élément d'une clé d'alerte. */
+    public static String mapKey(String alertKey, String id) {
+        return (alertKey.startsWith("n:") ? "notes/" : "events/") + id;
     }
 
     static String str(JSONObject o, String k) {
@@ -98,6 +119,43 @@ public final class AgendaPlan {
             e.put("qui", cut(str(raw, "qui"), 80));
             e.put("note", cut(str(raw, "note"), 1000));
             e.put("fait", raw.optBoolean("fait", false));
+        } catch (JSONException ignored) {
+        }
+        return e;
+    }
+
+    /** trim() de JavaScript (espaces Unicode compris). */
+    static String jsTrim(String s) {
+        int a = 0, b = s.length();
+        while (a < b && (Character.isWhitespace(s.charAt(a)) || Character.isSpaceChar(s.charAt(a)) || s.charAt(a) == '\uFEFF')) a++;
+        while (b > a && (Character.isWhitespace(s.charAt(b - 1)) || Character.isSpaceChar(s.charAt(b - 1)) || s.charAt(b - 1) == '\uFEFF')) b--;
+        return s.substring(a, b);
+    }
+
+    /** cleanN() de app.js (rappel) + nTitle() / nExcerpt() : une note mise sous la forme d'une tâche. */
+    public static JSONObject cleanNote(JSONObject raw, String id) {
+        JSONObject e = new JSONObject();
+        try {
+            String rDate = str(raw, "rDate"), rHeure = str(raw, "rHeure");
+            if (!DATE.matcher(rDate).matches()) rDate = "";
+            if (rDate.isEmpty() || !HOUR.matcher(rHeure).matches()) rHeure = "";
+            String titre = cut(str(raw, "titre"), 200);
+            List<String> lines = new ArrayList<>();
+            for (String l : cut(str(raw, "texte"), 20000).split("\n", -1)) {
+                String t = jsTrim(l);
+                if (!t.isEmpty()) lines.add(t);
+            }
+            String title = !titre.isEmpty() ? titre : !lines.isEmpty() ? lines.get(0) : "Note";
+            List<String> rest = titre.isEmpty() && !lines.isEmpty() ? lines.subList(1, lines.size()) : lines;
+            e.put("id", id);
+            e.put("kind", "n");
+            e.put("titre", cut(title, 120));
+            e.put("date", rDate);
+            e.put("heure", rHeure);
+            e.put("rappel", 0);
+            e.put("qui", "");
+            e.put("note", cut(String.join(" · ", rest), 300));
+            e.put("fait", rDate.isEmpty());
         } catch (JSONException ignored) {
         }
         return e;
@@ -147,9 +205,10 @@ public final class AgendaPlan {
         return h.replace(':', 'h');
     }
 
-    /** whenText() de app.js : texte d'une alerte qui sonne à son heure. */
+    /** whenText() de app.js (nWhenText() pour une note) : texte d'une alerte qui sonne à son heure. */
     public static String whenText(JSONObject e) {
         String date = e.optString("date"), heure = e.optString("heure");
+        if (isNote(e)) return heure.isEmpty() ? "Rappel de note · " + cap1(fDay(date)) : "Rappel de note à " + hh(heure);
         if (heure.isEmpty()) return cap1(fDay(date)) + ", toute la journée";
         double r = e.optDouble("rappel", 30);
         String at = "à " + hh(heure);
@@ -166,6 +225,7 @@ public final class AgendaPlan {
         LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
         LocalDate d = LocalDate.parse(date);
         String day = d.equals(today) ? "Aujourd'hui" : d.equals(today.plusDays(1)) ? "Demain" : cap1(fDay(date));
+        if (isNote(e)) return "Rappel de note · " + (heure.isEmpty() ? day : day + " à " + hh(heure));
         return heure.isEmpty() ? day + ", toute la journée" : day + " à " + hh(heure);
     }
 
@@ -191,29 +251,34 @@ public final class AgendaPlan {
         }
     }
 
-    /** Tâches de la copie locale de l'appli (clé agendaEquipe.v1). */
-    public static Map<String, JSONObject> localEvents(String lsJson, ZoneId zone) {
+    /** Élément d'agenda (tâche ou note) à partir d'un document, selon sa table. */
+    static JSONObject item(String col, JSONObject raw, String id, ZoneId zone) {
+        return "notes".equals(col) ? cleanNote(raw, id) : clean(raw, id, zone);
+    }
+
+    /** Tâches et notes de la copie locale de l'appli (clé agendaEquipe.v1). */
+    public static Map<String, JSONObject> localItems(String lsJson, ZoneId zone) {
         Map<String, JSONObject> m = new HashMap<>();
         JSONObject ls = parseObj(lsJson);
-        JSONArray arr = ls == null ? null : ls.optJSONArray("events");
-        if (arr == null) return m;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject e = arr.optJSONObject(i);
-            if (e == null || str(e, "id").isEmpty()) continue;
-            m.put(str(e, "id"), clean(e, str(e, "id"), zone));
+        if (ls == null) return m;
+        for (String col : new String[]{"events", "notes"}) {
+            JSONArray arr = ls.optJSONArray(col);
+            if (arr == null) continue;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject e = arr.optJSONObject(i);
+                if (e == null || str(e, "id").isEmpty()) continue;
+                m.put(col + "/" + str(e, "id"), item(col, e, str(e, "id"), zone));
+            }
         }
         return m;
     }
 
-    /** Tâches modifiées sur cet appareil et pas encore envoyées (clé agendaEquipe.outbox). */
-    public static Set<String> outboxIds(String outJson) {
+    /** Éléments modifiés sur cet appareil et pas encore envoyés (clé agendaEquipe.outbox). */
+    public static Set<String> outboxKeys(String outJson) {
         Set<String> s = new HashSet<>();
         JSONObject o = parseObj(outJson);
         if (o == null) return s;
-        for (Iterator<String> it = o.keys(); it.hasNext(); ) {
-            String k = it.next();
-            if (k.startsWith("events/")) s.add(k.substring(7));
-        }
+        for (Iterator<String> it = o.keys(); it.hasNext(); ) s.add(it.next());
         return s;
     }
 
@@ -222,11 +287,12 @@ public final class AgendaPlan {
         Map<String, JSONObject> m = new HashMap<>(local);
         if (docs == null) return m;
         for (Iterator<String> it = docs.keys(); it.hasNext(); ) {
-            String id = it.next();
-            JSONObject d = docs.optJSONObject(id);
-            if (d == null || outbox.contains(id)) continue;
-            if (d.optBoolean("del", false)) m.remove(id);
-            else m.put(id, clean(d, id, zone));
+            String k = it.next();
+            int slash = k.indexOf('/');
+            JSONObject d = docs.optJSONObject(k);
+            if (d == null || slash < 0 || outbox.contains(k)) continue;
+            if (d.optBoolean("del", false)) m.remove(k);
+            else m.put(k, item(k.substring(0, slash), d, k.substring(slash + 1), zone));
         }
         return m;
     }
@@ -263,13 +329,13 @@ public final class AgendaPlan {
      */
     public static Plan plan(Map<String, JSONObject> local, Map<String, JSONObject> merged, Set<String> notified, long now, ZoneId zone) {
         Plan p = new Plan();
-        Set<String> ids = new HashSet<>(local.keySet());
-        ids.addAll(merged.keySet());
-        for (String id : ids) {
-            String keyL = activeKey(local.get(id)), keyM = activeKey(merged.get(id));
+        Set<String> ks = new HashSet<>(local.keySet());
+        ks.addAll(merged.keySet());
+        for (String k : ks) {
+            String keyL = activeKey(local.get(k)), keyM = activeKey(merged.get(k));
             if (keyL != null && !keyL.equals(keyM)) p.stale.add(notifId(keyL));
             if (keyM == null || keyM.equals(keyL) || notified.contains(keyM)) continue;
-            JSONObject e = merged.get(id);
+            JSONObject e = merged.get(k);
             long s, trig;
             try {
                 s = start(e, zone);
@@ -302,7 +368,7 @@ public final class AgendaPlan {
         }
     }
 
-    /** Adresse de la requête sur la collection des tâches de l'équipe. */
+    /** Adresse des requêtes sur les tables de l'équipe. */
     public static String queryUrl(String host, String projectId, String code, String apiKey) {
         try {
             String u = host + "/v1/projects/" + URLEncoder.encode(projectId, "UTF-8") + "/databases/(default)/documents/equipes/"
@@ -368,14 +434,14 @@ public final class AgendaPlan {
         return out;
     }
 
-    static String queryBody(long s, int n, int limit) throws JSONException {
+    static String queryBody(String col, long s, int n, int limit) throws JSONException {
         JSONObject ts = new JSONObject().put("timestampValue", stamp(s, n));
         JSONObject filter = new JSONObject().put("fieldFilter", new JSONObject()
                 .put("field", new JSONObject().put("fieldPath", "sv"))
                 .put("op", "GREATER_THAN")
                 .put("value", ts));
         JSONObject q = new JSONObject()
-                .put("from", new JSONArray().put(new JSONObject().put("collectionId", "events")))
+                .put("from", new JSONArray().put(new JSONObject().put("collectionId", col)))
                 .put("where", filter)
                 .put("orderBy", new JSONArray().put(new JSONObject()
                         .put("field", new JSONObject().put("fieldPath", "sv"))
@@ -384,11 +450,11 @@ public final class AgendaPlan {
         return new JSONObject().put("structuredQuery", q).toString();
     }
 
-    /** Tâches modifiées après l'instant (s, n), par paquets, au plus maxPages paquets. */
-    public static List<Doc> fetchSince(String url, long s, int n, int pageSize, int maxPages) throws Exception {
+    /** Documents de la table col (events ou notes) modifiés après l'instant (s, n), par paquets. */
+    public static List<Doc> fetchSince(String url, String col, long s, int n, int pageSize, int maxPages) throws Exception {
         List<Doc> all = new ArrayList<>();
         for (int page = 0; page < maxPages; page++) {
-            List<Doc> got = parseQuery(post(url, queryBody(s, n, pageSize)));
+            List<Doc> got = parseQuery(post(url, queryBody(col, s, n, pageSize)));
             all.addAll(got);
             if (got.size() < pageSize) break;
             Doc last = got.get(got.size() - 1);

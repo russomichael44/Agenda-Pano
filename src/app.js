@@ -111,7 +111,8 @@ function clean(e) {
 }
 const list = () => [...events.entries()].map(([id, e]) => ({ id, ...e }));
 const nlist = () => [...notes.entries()].map(([id, n]) => ({ id, ...n }));
-function cleanN(n) { return { titre: String(n.titre || '').slice(0, 200), texte: String(n.texte || '').slice(0, 20000), couleur: [0, 1, 2, 3, 4].includes(+n.couleur) ? +n.couleur : 0, epingle: !!n.epingle, by: n.by || null, at: n.at || Date.now(), maj: n.maj || n.at || Date.now(), majBy: n.majBy || n.by || null, photos: Array.isArray(n.photos) ? n.photos.filter(x => typeof x === 'string' && x.length < 200 && !/[\s"'<>\\]/.test(x)).slice(0, 40) : [] }; }
+const remD = n => /^\d{4}-\d{2}-\d{2}$/.test(n.rDate || '') ? n.rDate : '';
+function cleanN(n) { const rDate = remD(n); return { titre: String(n.titre || '').slice(0, 200), rDate, rHeure: rDate && /^\d{2}:\d{2}$/.test(n.rHeure || '') ? n.rHeure : '', texte: String(n.texte || '').slice(0, 20000), couleur: [0, 1, 2, 3, 4].includes(+n.couleur) ? +n.couleur : 0, epingle: !!n.epingle, by: n.by || null, at: n.at || Date.now(), maj: n.maj || n.at || Date.now(), majBy: n.majBy || n.by || null, photos: Array.isArray(n.photos) ? n.photos.filter(x => typeof x === 'string' && x.length < 200 && !/[\s"'<>\\]/.test(x)).slice(0, 40) : [] }; }
 function keepLocal() { lsSet(LS, { at: Date.now(), events: list(), notes: nlist() }); }
 function loadLocal() {
   const bk = lsGet(LS);
@@ -130,8 +131,8 @@ function ask(text, yes = 'Oui', no = 'Garder') { return new Promise(res => { $('
 function changed() { keepLocal(); autoBackup(); scheduleSoon(); }
 function put(id, e) { events.set(id, e); changed(); render(); send('events/' + id, e); }
 function del(id) { events.delete(id); changed(); render(); send('events/' + id, null); }
-function putN(id, n) { notes.set(id, n); changed(); renderNotes(); send('notes/' + id, n); }
-function delN(id) { notes.delete(id); changed(); renderNotes(); send('notes/' + id, null); }
+function putN(id, n) { notes.set(id, n); changed(); renderNotes(); renderNext(); send('notes/' + id, n); }
+function delN(id) { notes.delete(id); changed(); renderNotes(); renderNext(); send('notes/' + id, null); }
 
 /* ---------- synchronisation entre téléphones (Firebase Firestore) ----------
    Chaque modification part dans une file d'envoi gardée sur le téléphone (elle survit à une
@@ -242,7 +243,7 @@ function listen() {
     refreshStat();
   }, onErr));
   unsubs.push(onSnapshot(query(collection(fdb, ...base, 'notes'), since('notes')), { includeMetadataChanges: true }, snap => {
-    if (applyRemote(snap, 'notes', notes, cleanN)) { keepLocal(); autoBackup(); renderNotes(); }
+    if (applyRemote(snap, 'notes', notes, cleanN)) { keepLocal(); autoBackup(); renderNotes(); check(); scheduleSoon(); }
   }, onErr));
   flushOut();
   checkRules();
@@ -391,8 +392,10 @@ function renderDay() {
 }
 function renderNext() {
   const now = Date.now();
-  const up = list().filter(e => !e.fait && start(e).getTime() >= now - 3600000).sort((a, b) => start(a) - start(b)).slice(0, 6);
-  $('#next').innerHTML = up.length ? up.map(e => `<button class="nx" data-d="${esc(e.date)}"><small>${esc(rel(e))}</small><span>${esc(e.titre)}</span></button>`).join('') : '<div class="nx empty">Aucune tâche à venir. Ajoute la première ci-dessus.</div>';
+  const up = [...list().filter(e => !e.fait && start(e).getTime() >= now - 3600000).map(e => ({ e, s: start(e).getTime() })),
+    ...nlist().filter(n => n.rDate && nStart(n).getTime() >= now - 3600000).map(n => ({ n, s: nStart(n).getTime() }))].sort((a, b) => a.s - b.s).slice(0, 6);
+  $('#next').innerHTML = up.length ? up.map(({ e, n }) => e ? `<button class="nx" data-d="${esc(e.date)}"><small>${esc(rel(e))}</small><span>${esc(e.titre)}</span></button>`
+    : `<button class="nx" data-note="${esc(n.id)}"><small>${esc(nWhen(n))} · note</small><span>${esc(nTitle(n))}</span></button>`).join('') : '<div class="nx empty">Aucune tâche à venir. Ajoute la première ci-dessus.</div>';
 }
 function rel(e) {
   const s = start(e), t = today(), d = Math.round((pYmd(e.date) - t) / 864e5);
@@ -404,6 +407,32 @@ function rel(e) {
 }
 
 /* ---------- notes ---------- */
+/* rappel d'une note : date (+ heure facultative, 8 h sinon), comme une tâche « à l'heure » */
+const nRem = n => ({ date: n.rDate, heure: n.rHeure });
+const nStart = n => start(nRem(n));
+const noteKey = n => 'n:' + n.id + '@' + n.rDate + n.rHeure;
+const isNoteKey = k => String(k).startsWith('n:');
+const nLines = n => String(n.texte || '').split('\n').map(l => l.trim()).filter(Boolean);
+const nTitle = n => (n.titre || nLines(n)[0] || 'Note').slice(0, 120);
+const nExcerpt = n => (n.titre ? nLines(n) : nLines(n).slice(1)).join(' · ').slice(0, 300);
+const nWhenText = n => n.rHeure ? 'Rappel de note à ' + hh(n.rHeure) : 'Rappel de note · ' + cap1(fDay(n.rDate));
+/* « Aujourd'hui à 14h00 », « Demain », « Vendredi à 9h00 », « 3 janvier à 8h30 » */
+function nWhen(n) {
+  const d = Math.round((pYmd(n.rDate) - today()) / 864e5), h = n.rHeure ? ' à ' + hh(n.rHeure) : '';
+  const day = d === 0 ? "aujourd'hui" : d === 1 ? 'demain' : d > 1 && d < 7 ? JOURS[pYmd(n.rDate).getDay()] : fDay(n.rDate);
+  return cap1(day) + h;
+}
+function remLabel(n) {
+  if (nStart(n).getTime() < Date.now() - 2 * 3600000) return 'Rappel passé : ' + fDay(n.rDate) + (n.rHeure ? ' à ' + hh(n.rHeure) : '');
+  return 'Rappel : ' + nWhen(n).replace(/^./, c => c.toLowerCase());
+}
+const svgBell = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+function openNote(id) {
+  showTab('notes'); try { history.replaceState(null, '', '#notes'); } catch (e) { }
+  if ($('#nQ').value) { $('#nQ').value = ''; renderNotes(); }
+  const el = [...document.querySelectorAll('#nList .nt')].find(a => a.dataset.id === id);
+  if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+}
 const svgPin = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 4H6l4-4-1-6zM12 13v8"/></svg>';
 let nEdit = null, nColor = 0;
 function renderNotes() {
@@ -414,6 +443,7 @@ function renderNotes() {
     ${n.titre ? `<h3>${n.epingle ? svgPin : ''}<span>${esc(n.titre)}</span></h3>` : (n.epingle ? `<h3>${svgPin}</h3>` : '')}${!n.titre && !n.texte && n.photos.length ? `<h3><span>Photo${n.photos.length > 1 ? 's' : ''}</span></h3>` : ''}
     ${n.texte ? `<div class="tx${n.texte.length > 600 ? ' clip' : ''}">${esc(n.texte)}</div>` : ''}
     ${n.photos.length ? `<div class="phs">${n.photos.map((p, i) => `<button class="ph" data-ph="${i}" aria-label="Voir la photo ${i + 1}"><img data-photo="${esc(p)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
+    ${n.rDate ? `<div class="rem${nStart(n).getTime() < Date.now() - 2 * 3600000 ? ' past' : ''}">${svgBell}<span>${esc(remLabel(n))}</span></div>` : ''}
     <div class="meta"><span>Modifiée le ${esc(new Date(n.maj).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>${typeof n.majBy === 'string' && n.majBy && syncCfg ? `<span>par ${esc(n.majBy)}</span>` : ''}</div>
     <div class="acts"><button class="ib" data-n="pin" aria-label="${n.epingle ? 'Désépingler' : 'Épingler'}" aria-pressed="${n.epingle}">${svgPin}</button><button class="ib" data-n="copy" aria-label="Copier le texte"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button><button class="ib" data-n="edit" aria-label="Modifier">${svgEdit}</button><button class="ib" data-n="del" aria-label="Supprimer">${svgDel}</button></div>
   </article>`).join('') : `<div class="empty">${q ? 'Aucune note ne correspond.' : 'Pas encore de note. Écris la première à gauche.'}</div>`;
@@ -427,21 +457,26 @@ function nFlush() {
   const x = $('#nX').value.trim(), t = $('#nT').value.trim(); if (!x && !t && !nPhotos.length && !nEdit) { $('#nState').textContent = "La note s'enregistre toute seule pendant que tu écris."; return; }
   if (!nEdit) { nEdit = newId(); $('#nfTitle').textContent = 'Note en cours'; }
   const base = notes.get(nEdit) || { by: me, at: Date.now(), epingle: false };
-  if (base.titre === t && base.texte === x && base.couleur === nColor && JSON.stringify(base.photos || []) === JSON.stringify(nPhotos)) { $('#nState').textContent = 'Enregistré automatiquement'; return; }
-  putN(nEdit, cleanN({ ...base, titre: t, texte: x, couleur: nColor, photos: nPhotos.slice(), maj: Date.now(), majBy: me }));
+  const rd = $('#nRD').value, rh = rd ? $('#nRH').value : '';
+  if (base.titre === t && base.texte === x && base.couleur === nColor && JSON.stringify(base.photos || []) === JSON.stringify(nPhotos) && (base.rDate || '') === rd && (base.rHeure || '') === rh) { $('#nState').textContent = 'Enregistré automatiquement'; return; }
+  putN(nEdit, cleanN({ ...base, titre: t, texte: x, couleur: nColor, photos: nPhotos.slice(), rDate: rd, rHeure: rh, maj: Date.now(), majBy: me }));
   $('#nState').textContent = 'Enregistré automatiquement à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 }
 $('#sw').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { setColor(+b.dataset.c); if (nEdit || $('#nX').value.trim() || $('#nT').value.trim()) nInput(); } });
 $('#nT').addEventListener('input', nInput); $('#nX').addEventListener('input', nInput);
+const remUi = () => { $('#nRX').hidden = !$('#nRD').value; };
+function remInput() { remUi(); if (nEdit || $('#nX').value.trim() || $('#nT').value.trim()) nInput(); }
+$('#nRD').addEventListener('change', remInput); $('#nRH').addEventListener('change', remInput);
+$('#nRX').addEventListener('click', () => { $('#nRD').value = ''; $('#nRH').value = ''; remInput(); });
 $('#nQ').addEventListener('input', renderNotes);
-function endNEdit() { nEdit = null; nPhotos = []; renderPh(); $('#nForm').reset(); setColor(0); $('#nfTitle').textContent = 'Nouvelle note'; $('#nState').textContent = "La note s'enregistre toute seule pendant que tu écris."; }
+function endNEdit() { nEdit = null; nPhotos = []; renderPh(); $('#nForm').reset(); remUi(); setColor(0); $('#nfTitle').textContent = 'Nouvelle note'; $('#nState').textContent = "La note s'enregistre toute seule pendant que tu écris."; }
 $('#nForm').addEventListener('submit', e => { e.preventDefault(); if (phPending) { toast("Attends la fin de l'enregistrement des photos."); return; } const had = !!nEdit || !!$('#nX').value.trim() || nPhotos.length > 0; nFlush(); endNEdit(); if (had) toast('Note enregistrée.'); $('#nT').focus(); });
 $('#nList').addEventListener('click', async e => {
   const ph = e.target.closest('[data-ph]'); if (ph) { const n = notes.get(ph.closest('.nt').dataset.id); if (n) openLb(n.photos, +ph.dataset.ph); return; }
   const a = e.target.closest('[data-n]'); if (!a) return; const id = a.closest('.nt').dataset.id; const n = notes.get(id); if (!n) return;
   if (a.dataset.n === 'pin') putN(id, { ...n, epingle: !n.epingle });
   if (a.dataset.n === 'copy') { try { await navigator.clipboard.writeText((n.titre ? n.titre + '\n' : '') + n.texte); toast('Texte copié.'); } catch (err) { toast('Copie impossible ici.'); } }
-  if (a.dataset.n === 'edit') { if (nTimer) nFlush(); nEdit = id; nPhotos = n.photos.slice(); renderPh(); $('#nT').value = n.titre; $('#nX').value = n.texte; setColor(n.couleur); $('#nfTitle').textContent = 'Modifier la note'; $('#nState').textContent = "Les changements s'enregistrent tout seuls."; $('#nCard').scrollIntoView({ behavior: 'smooth' }); $('#nX').focus({ preventScroll: true }); }
+  if (a.dataset.n === 'edit') { if (nTimer) nFlush(); nEdit = id; nPhotos = n.photos.slice(); renderPh(); $('#nT').value = n.titre; $('#nX').value = n.texte; $('#nRD').value = n.rDate; $('#nRH').value = n.rHeure; remUi(); setColor(n.couleur); $('#nfTitle').textContent = 'Modifier la note'; $('#nState').textContent = "Les changements s'enregistrent tout seuls."; $('#nCard').scrollIntoView({ behavior: 'smooth' }); $('#nX').focus({ preventScroll: true }); }
   if (a.dataset.n === 'del') { if (!await ask('Supprimer la note' + (n.titre ? ' « ' + n.titre + ' »' : '') + ' ?', 'Supprimer')) return; const old = { ...n }; if (nEdit === id) { clearTimeout(nTimer); nTimer = null; endNEdit(); } delN(id); toast('Note supprimée.', 'Annuler', () => putN(id, old)); }
 });
 
@@ -494,7 +529,7 @@ showTab(location.hash === '#notes' ? 'notes' : 'agenda');
 
 /* ---------- interactions ---------- */
 $('#cal').addEventListener('click', e => { const b = e.target.closest('.day'); if (!b) return; sel = b.dataset.d; if (!editId) $('#fD').value = sel; const d = pYmd(sel); if (d.getMonth() !== view.getMonth()) { view = new Date(d.getFullYear(), d.getMonth(), 1); } render(); if (innerWidth < 860) $('#dTitle').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-$('#next').addEventListener('click', e => { const b = e.target.closest('.nx[data-d]'); if (!b) return; goTo(b.dataset.d); });
+$('#next').addEventListener('click', e => { const nb = e.target.closest('.nx[data-note]'); if (nb) { openNote(nb.dataset.note); return; } const b = e.target.closest('.nx[data-d]'); if (!b) return; goTo(b.dataset.d); });
 function goTo(k) { sel = k; if (!editId) $('#fD').value = k; const d = pYmd(k); view = new Date(d.getFullYear(), d.getMonth(), 1); render(); }
 $('#prev').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); renderCal(); };
 $('#nextM').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); renderCal(); };
@@ -696,34 +731,50 @@ addEventListener('pointerdown', () => { if (!actx) { try { actx = new (window.Au
 function beep() { if (!actx) return; try { const t = actx.currentTime;[0, .35, .7].forEach(o => { const g = actx.createGain(), os = actx.createOscillator(); os.frequency.value = 880; os.type = 'sine'; g.gain.setValueAtTime(.0001, t + o); g.gain.exponentialRampToValueAtTime(.3, t + o + .02); g.gain.exponentialRampToValueAtTime(.0001, t + o + .25); os.connect(g).connect(actx.destination); os.start(t + o); os.stop(t + o + .3); }); } catch (e) { } try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) { } }
 const queue = []; let shown = null; const baseTitle = document.title;
 const alertKey = e => e.id + '@' + e.date + e.heure + '/' + e.rappel;
+/* tout ce qui doit sonner : tâches (avec leur avance) et notes avec un rappel */
+function remItems() {
+  const out = [];
+  for (const e of list()) if (!e.fait && e.rappel >= 0) { const s = start(e).getTime(); out.push({ key: alertKey(e), id: e.id, s, trig: s - e.rappel * 60000 }); }
+  for (const n of nlist()) if (n.rDate) { const s = nStart(n).getTime(); out.push({ key: noteKey(n), id: n.id, s, trig: s }); }
+  return out;
+}
 function check() {
-  const now = Date.now();
-  for (const e of list()) {
-    if (e.fait || e.rappel < 0) continue;
-    const s = start(e).getTime(), trig = s - e.rappel * 60000, key = alertKey(e);
-    if (snooze[key]) { if (now >= snooze[key]) { delete snooze[key]; lsSet(LSSN, snooze); queue.push({ key, id: e.id }); } continue; }
-    if (now >= trig && now < s + 2 * 3600000 && !seen.has(key) && !queue.some(q => q.key === key) && (!shown || shown.key !== key)) { seen.add(key); queue.push({ key, id: e.id }); }
+  const now = Date.now(), items = remItems(), live = new Set(items.map(r => r.key));
+  // réglée sur un autre appareil (faite, supprimée, déplacée) : l'alerte se ferme ici aussi
+  for (let i = queue.length - 1; i >= 0; i--) if (!live.has(queue[i].key)) queue.splice(i, 1);
+  if (shown && !live.has(shown.key)) closeAlert();
+  for (const { key, id, s, trig } of items) {
+    if (snooze[key]) { if (now >= snooze[key]) { delete snooze[key]; lsSet(LSSN, snooze); queue.push({ key, id }); } continue; }
+    if (now >= trig && now < s + 2 * 3600000 && !seen.has(key) && !queue.some(q => q.key === key) && (!shown || shown.key !== key)) { seen.add(key); queue.push({ key, id }); }
   }
   lsSet(LSSEEN, [...seen].slice(-300));
   if (!shown && queue.length) showAlert(queue.shift());
   renderNext();
 }
 function showAlert(q) {
-  const e = events.get(q.id); if (!e) { shown = null; if (queue.length) showAlert(queue.shift()); return; }
-  shown = q; $('#aWhat').textContent = e.titre; $('#aWhen').textContent = rel({ ...e });
-  $('#aMeta').textContent = [e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' · ');
-  $('#alertOv').classList.add('show'); document.title = 'Rappel : ' + e.titre; beep(); $('#aOk').focus();
-  if (DESK) DESK.remind({ title: e.titre, body: [rel({ ...e }), e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' · '), date: e.date, key: q.key, id: q.id });
+  const note = isNoteKey(q.key), it = note ? notes.get(q.id) : events.get(q.id);
+  if (!it || (note && !it.rDate)) { shown = null; if (queue.length) showAlert(queue.shift()); return; }
+  const what = note ? nTitle(it) : it.titre, when = note ? nWhen(it) : rel({ ...it });
+  const meta = note ? nExcerpt(it) : [it.qui ? 'Pour ' + it.qui : '', it.note].filter(Boolean).join(' · ');
+  shown = q; $('#aTitle').textContent = note ? 'Rappel de note' : 'Rappel';
+  $('#aWhat').textContent = what; $('#aWhen').textContent = when; $('#aMeta').textContent = meta;
+  $('#alertOv').classList.add('show'); document.title = 'Rappel : ' + what; beep(); $('#aOk').focus();
+  if (DESK) DESK.remind({ title: what, body: [when, meta].filter(Boolean).join(' · '), date: note ? 'note:' + q.id : it.date, key: q.key, id: q.id, kind: note ? 'RAPPEL DE NOTE' : '' });
+}
+/* « C'est fait » : la tâche est cochée, ou le rappel de la note est retiré (sur tous les appareils) */
+function doneItem(key, id) {
+  if (isNoteKey(key)) { const n = notes.get(id); if (n && n.rDate) putN(id, { ...n, rDate: '', rHeure: '' }); return; }
+  const e = events.get(id); if (e && !e.fait) put(id, { ...e, fait: true });
 }
 function closeAlert() { if (DESK && shown) DESK.closeReminder(shown.key); $('#alertOv').classList.remove('show'); document.title = baseTitle; shown = null; if (queue.length) setTimeout(() => showAlert(queue.shift()), 400); }
 $('#aOk').onclick = closeAlert;
-$('#aDone').onclick = () => { const e = events.get(shown.id); if (e) put(shown.id, { ...e, fait: true }); closeAlert(); };
+$('#aDone').onclick = () => { doneItem(shown.key, shown.id); closeAlert(); };
 $('#aSnooze').onclick = () => { snooze[shown.key] = Date.now() + 600000; lsSet(LSSN, snooze); scheduleSoon(); closeAlert(); };
 setInterval(check, 20000);
 /* boutons de la fenêtre de rappel du PC */
 function alertAction(action, key, id) {
   if (shown && shown.key === key) { const b = { done: '#aDone', snooze: '#aSnooze', ok: '#aOk' }[action]; if (b) $(b).click(); return; }
-  if (action === 'done') { const e = events.get(id); if (e && !e.fait) put(id, { ...e, fait: true }); }
+  if (action === 'done') doneItem(key, id);
   if (action === 'snooze') { snooze[key] = Date.now() + 600000; lsSet(LSSN, snooze); }
 }
 
@@ -757,12 +808,27 @@ async function doSchedule() {
     const trig = start(e).getTime() - e.rappel * 60000;
     if (trig > now + 3000) items.push({ e, trig, key: alertKey(e), nid: notifId(alertKey(e)) });
   }
+  for (const n of nlist()) {
+    if (!n.rDate) continue;
+    const trig = nStart(n).getTime();
+    if (trig > now + 3000) items.push({ n, trig, key: noteKey(n), nid: notifId(noteKey(n)) });
+  }
   for (const key in snooze) {
-    const e = events.get(key.split('@')[0]);
-    if (e && !e.fait && snooze[key] > now + 3000) items.push({ e: { id: key.split('@')[0], ...e }, trig: snooze[key], key, nid: notifId('rappel+' + key) });
+    if (!(snooze[key] > now + 3000)) continue;
+    const note = isNoteKey(key), id = (note ? key.slice(2) : key).split('@')[0];
+    if (note) { const n = notes.get(id); if (n && n.rDate) items.push({ n: { id, ...n }, trig: snooze[key], key, nid: notifId('rappel+' + key) }); }
+    else { const e = events.get(id); if (e && !e.fait) items.push({ e: { id, ...e }, trig: snooze[key], key, nid: notifId('rappel+' + key) }); }
   }
   items.sort((a, b) => a.trig - b.trig);
-  const batch = items.slice(0, 60).map(({ e, trig, key, nid }) => {
+  const batch = items.slice(0, 60).map(({ e, n, trig, key, nid }) => {
+    if (n) {
+      const body = nWhenText(n);
+      return {
+        id: nid, title: nTitle(n), body, largeBody: [body, nExcerpt(n)].filter(Boolean).join('\n'),
+        schedule: { at: new Date(trig), allowWhileIdle: true }, channelId: CH, foreground: true, autoCancel: true,
+        isExactNotification: exactOK, extra: { id: n.id, note: true, key },
+      };
+    }
     const body = [whenText(e), e.qui ? 'Pour ' + e.qui : ''].filter(Boolean).join(' · ');
     return {
       id: nid, title: e.titre, body, largeBody: [body, e.note].filter(Boolean).join('\n'),
@@ -826,7 +892,8 @@ async function initNotifs() {
   } catch (e) { }
   LocalNotifications.addListener('localNotificationActionPerformed', a => {
     const x = a.notification && a.notification.extra;
-    if (x && x.date) { showTab('agenda'); goTo(x.date); }
+    if (x && x.note && x.id) openNote(x.id);
+    else if (x && x.date) { showTab('agenda'); goTo(x.date); }
     // alerte vue : elle ne s'affiche pas une deuxième fois dans l'appli
     const k = x && (x.key || (x.id && events.get(x.id) && alertKey({ id: x.id, ...events.get(x.id) })));
     if (k) { seen.add(k); lsSet(LSSEEN, [...seen].slice(-300)); }
@@ -1035,7 +1102,7 @@ async function boot() {
   setTimeout(cleanPhotos, 4000);
   if (DESK) {
     try { actx = new AudioContext(); } catch (e) { }
-    DESK.onOpen(d => { showTab('agenda'); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) goTo(d); });
+    DESK.onOpen(d => { if (/^note:/.test(d)) { openNote(d.slice(5)); return; } showTab('agenda'); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) goTo(d); });
     DESK.onAction(a => { if (a && a.key) alertAction(a.action, a.key, a.id); });
     try { const i = await DESK.info(); $('#appVer').textContent = 'Agenda équipe – version ' + i.version + ' (ordinateur)'; } catch (e) { }
   }

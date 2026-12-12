@@ -41,6 +41,7 @@ button.p:hover{background:#c70f54}
   const q = new URLSearchParams(location.search);
   document.getElementById('t').textContent = q.get('t') || '';
   document.getElementById('b').textContent = q.get('b') || '';
+  if (q.get('k')) document.getElementById('kind').textContent = q.get('k');
   if (q.get('test') === '1') {
     document.getElementById('kind').textContent = 'AGENDA ÉQUIPE';
     document.getElementById('done').hidden = true; document.getElementById('snooze').hidden = true;

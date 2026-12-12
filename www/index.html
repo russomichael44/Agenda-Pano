@@ -127,6 +127,12 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
 .nt .tx.clip{display:-webkit-box;-webkit-line-clamp:10;-webkit-box-orient:vertical;overflow:hidden}
 .nt .meta{margin-top:8px}
 .nt .acts{margin-top:8px}
+.nt .rem{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:999px;background:light-dark(#fde4ee,#4a1029);color:light-dark(#a10d45,#ffb3cf);font-size:13px;font-weight:600}
+.nt .rem svg{flex:none}
+.nt .rem.past{background:transparent;color:var(--mut);border:1px dashed var(--line);font-weight:400}
+.nt.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,40%{box-shadow:0 0 0 3px #e0115f}100%{box-shadow:0 0 0 0 transparent}}
+button.lnk{background:none;border:0;padding:0;min-height:auto;color:var(--acc);text-decoration:underline;font:inherit;cursor:pointer}
 .nt .ib{background:transparent}
 .phs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px;margin:8px 0}
 .ph{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--soft);padding:0;border:1px solid var(--line);min-height:0}
@@ -225,6 +231,10 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
     <form class="f" id="nForm" autocomplete="off">
       <label>Titre<input id="nT" placeholder="Ex. Fournisseurs vinyle"></label>
       <label>Note<textarea id="nX" rows="6" placeholder="Codes, mesures, idées, infos clients…"></textarea></label>
+      <div><label id="nRL">Rappel (facultatif)</label>
+        <div class="row" role="group" aria-labelledby="nRL"><input type="date" id="nRD" aria-label="Date du rappel"><input type="time" id="nRH" aria-label="Heure du rappel"></div>
+        <p class="note" style="margin-top:6px">L'alerte sonne sur tous les appareils à la date choisie (à 8 h si aucune heure). <button type="button" class="lnk" id="nRX" hidden>Retirer le rappel</button></p>
+      </div>
       <div id="phBox"><label id="phL">Photos</label>
         <div class="phs" id="nPh" aria-labelledby="phL"></div>
         <div class="phb" id="phBtns">

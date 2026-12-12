@@ -123,8 +123,8 @@ Ensuite, tout est automatique :
 - sans réseau, les modifications sont gardées sur le téléphone (le bandeau du haut indique
   « N modifications en attente d'envoi ») et partent dès le retour de la connexion, même si
   l'appli a été fermée entre-temps ;
-- **chaque appareil sonne pour toutes les tâches de l'équipe**, quel que soit l'appareil où
-  elles ont été ajoutées :
+- **chaque appareil sonne pour toutes les tâches et tous les rappels de notes de l'équipe**,
+  quel que soit l'appareil où ils ont été ajoutés :
   - PC : dès que la tâche arrive (l'agenda tourne en permanence dans la zone de notification
     et démarre avec Windows) ;
   - téléphone, appli ouverte ou en arrière-plan : dès que la tâche arrive ;
@@ -134,7 +134,8 @@ Ensuite, tout est automatique :
     déplacée sur un autre appareil ne sonne plus à l'ancienne heure. Pour que cette vérification
     ne soit pas bridée, touche « Autoriser en arrière-plan » (Réglages et sauvegardes > Alertes)
     et accepte ;
-- une tâche marquée « C'est fait » sur un appareil ne sonne plus sur les autres ;
+- une tâche marquée « C'est fait » (ou un rappel de note réglé) sur un appareil ne sonne plus
+  sur les autres, et son alerte se ferme si elle était affichée ;
 - avec le prénom renseigné, les tâches et notes affichent qui les a ajoutées ou modifiées ;
 - si deux téléphones modifient la même tâche en même temps, la dernière modification envoyée
   l'emporte (les sauvegardes internes quotidiennes restent disponibles).
@@ -161,6 +162,13 @@ secret : elle identifie seulement le projet.
   avec la tâche pré-remplie. Les réglages exportent aussi toutes les tâches à venir en `.ics`.
 - **Notes** : titre, texte, couleur, épingle, recherche, photos (appareil photo ou galerie).
   Les photos sont gardées sur le téléphone et partagées si la synchronisation est active.
+- **Rappels de notes** : dans une note, « Rappel (facultatif) » avec une date et une heure (8 h
+  si aucune heure). À l'heure dite, la note sonne comme une tâche : bandeau en haut de l'écran
+  sur Android, petite fenêtre « Rappel de note » en bas à droite sur PC. « C'est fait » retire le
+  rappel (sur tous les appareils), « Dans 10 min » le repousse, et toucher l'alerte ouvre la note.
+  Une pastille sur la note indique son rappel, et les prochains rappels de notes apparaissent
+  dans « À venir ». Mets tous les appareils à jour : une ancienne version qui modifie la note
+  effacerait son rappel.
 - **Fichier de sauvegarde** : exporte tâches, notes et photos dans un fichier `.json` (Drive,
   mail, WhatsApp…) et le réimporte, par exemple sur un autre téléphone.
 - **Saisie libre** : sans connexion, l'appli comprend les phrases simples (jour, date, heure,

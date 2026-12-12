@@ -120,7 +120,7 @@ function showReminder(o) {
   });
   w.setAlwaysOnTop(true, 'screen-saver');
   w.setVisibleOnAllWorkspaces(true);
-  const q = new URLSearchParams({ t: o.title || '', b: o.body || '', test: o.test ? '1' : '0' });
+  const q = new URLSearchParams({ t: o.title || '', b: o.body || '', k: o.kind || '', test: o.test ? '1' : '0' });
   const wcId = w.webContents.id;
   reminders.set(wcId, { win: w, key: o.key || '', id: o.id || '', date: o.date || '' });
   w.on('closed', () => { reminders.delete(wcId); placeReminders(); });
