@@ -1,7 +1,8 @@
 /* Agenda équipe – application Android (Capacitor).
    Reprise de la page « Agenda équipe » : agenda mensuel, saisie en langage naturel,
-   notes avec photos, rappels, sauvegardes. Ici tout est stocké sur le téléphone et les
-   rappels sont de vraies notifications Android (elles sonnent même appli fermée). */
+   notes avec photos, rappels, sauvegardes. Tout est stocké sur le téléphone ; en option,
+   plusieurs téléphones partagent le même agenda via une base Firebase Firestore.
+   Les rappels sont de vraies notifications Android (elles sonnent même appli fermée). */
 import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Preferences } from '@capacitor/preferences';
@@ -11,6 +12,8 @@ import { App } from '@capacitor/app';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { initializeFirestore, memoryLocalCache, doc, collection, query, where, setDoc, getDoc, onSnapshot, serverTimestamp, Timestamp, terminate, connectFirestoreEmulator } from 'firebase/firestore';
 
 const NATIVE = Capacitor.isNativePlatform();
 const AgendaNative = registerPlugin('AgendaNative');
@@ -34,7 +37,8 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 
 /* ---------- stockage : localStorage + copie dans les préférences Android ---------- */
 const LS = 'agendaEquipe.v1', LSSEEN = 'agendaEquipe.seen', LSDR = 'agendaEquipe.draft', LSBK = 'agendaEquipe.backups', LSKEY = 'agendaEquipe.cleIA', LSSN = 'agendaEquipe.snooze';
-const MIRROR = [LS, LSBK, LSKEY];
+const LSSYNC = 'agendaEquipe.sync', LSOUT = 'agendaEquipe.outbox', LSPHOUT = 'agendaEquipe.photoOut', LSNAME = 'agendaEquipe.prenom';
+const MIRROR = [LS, LSBK, LSKEY, LSSYNC, LSOUT, LSPHOUT, LSNAME];
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const lsSet = (k, v) => {
   const s = JSON.stringify(v);
@@ -73,19 +77,28 @@ const idb = (() => {
     keys: () => tx('readonly', s => s.getAllKeys()),
   };
 })();
-const photoURL = new Map();
-async function photoSrc(id) {
-  if (photoURL.has(id)) return photoURL.get(id);
-  try { const b = await idb.get(id); if (!b) return ''; const u = URL.createObjectURL(b); photoURL.set(id, u); return u; } catch (e) { return ''; }
+const photoURL = new Map(), photoWait = new Map(), photoMiss = new Map();
+function photoSrc(id) {
+  if (photoURL.has(id)) return Promise.resolve(photoURL.get(id));
+  if (photoWait.has(id)) return photoWait.get(id);
+  const p = (async () => {
+    let b = null;
+    try { b = await idb.get(id); } catch (e) { }
+    if (!b && Date.now() - (photoMiss.get(id) || 0) > 60000) { b = await fetchPhoto(id); if (!b) photoMiss.set(id, Date.now()); }
+    if (!b) return '';
+    const u = URL.createObjectURL(b); photoURL.set(id, u); return u;
+  })().finally(() => photoWait.delete(id));
+  photoWait.set(id, p); return p;
 }
 function hydrate(root) {
   for (const img of root.querySelectorAll('img[data-photo]')) {
-    photoSrc(img.dataset.photo).then(u => { if (u) img.src = u; else img.alt = 'Photo introuvable'; });
+    if (img.getAttribute('src')) continue;
+    photoSrc(img.dataset.photo).then(u => { if (u) img.src = u; else img.alt = fdb ? 'Photo en cours de réception…' : 'Photo introuvable'; });
   }
 }
 
 let nPhotos = [], phPending = 0;
-let events = new Map(), notes = new Map(), me = null;
+let events = new Map(), notes = new Map(), me = lsGet(LSNAME) || null;
 let view = today(); view.setDate(1); let sel = ymd(today()); let editId = null;
 const seen = new Set(lsGet(LSSEEN) || []); const snooze = lsGet(LSSN) || {};
 
@@ -108,14 +121,216 @@ function loadLocal() {
 let tTimer;
 function toast(msg, act, fn) { $('#tMsg').textContent = msg; const b = $('#tAct'); if (act) { b.hidden = false; b.textContent = act; b.onclick = () => { hideT(); fn(); }; } else b.hidden = true; $('#toast').classList.add('show'); clearTimeout(tTimer); tTimer = setTimeout(hideT, act ? 8000 : 4000); }
 function hideT() { $('#toast').classList.remove('show'); }
-function ask(text, yes = 'Oui') { return new Promise(res => { $('#cfText').textContent = text; $('#cfYes').textContent = yes; $('#cfOv').classList.add('show'); $('#cfYes').onclick = () => { $('#cfOv').classList.remove('show'); res(true); }; $('#cfNo').onclick = () => { $('#cfOv').classList.remove('show'); res(false); }; }); }
+function ask(text, yes = 'Oui', no = 'Garder') { return new Promise(res => { $('#cfText').textContent = text; $('#cfYes').textContent = yes; $('#cfNo').textContent = no; $('#cfOv').classList.add('show'); $('#cfYes').onclick = () => { $('#cfOv').classList.remove('show'); res(true); }; $('#cfNo').onclick = () => { $('#cfOv').classList.remove('show'); res(false); }; }); }
 
 /* ---------- enregistrement ---------- */
 function changed() { keepLocal(); autoBackup(); scheduleSoon(); }
-function put(id, e) { events.set(id, e); changed(); render(); }
-function del(id) { events.delete(id); changed(); render(); }
-function putN(id, n) { notes.set(id, n); changed(); renderNotes(); }
-function delN(id) { notes.delete(id); changed(); renderNotes(); }
+function put(id, e) { events.set(id, e); changed(); render(); send('events/' + id, e); }
+function del(id) { events.delete(id); changed(); render(); send('events/' + id, null); }
+function putN(id, n) { notes.set(id, n); changed(); renderNotes(); send('notes/' + id, n); }
+function delN(id) { notes.delete(id); changed(); renderNotes(); send('notes/' + id, null); }
+
+/* ---------- synchronisation entre téléphones (Firebase Firestore) ----------
+   Chaque modification part dans une file d'envoi gardée sur le téléphone (elle survit à une
+   coupure de réseau ou à la fermeture de l'appli) puis est envoyée à la base. Les
+   modifications des autres téléphones arrivent en direct. Les données d'une équipe sont
+   rangées sous equipes/<code d'équipe>/ : le code, long et aléatoire, sert de clé. */
+let syncCfg = lsGet(LSSYNC);            // { cfg: config Firebase, code: code d'équipe }
+let outbox = lsGet(LSOUT) || {};         // 'events/<id>' ou 'notes/<id>' -> objet, ou null pour supprimer
+let phOut = lsGet(LSPHOUT) || [];        // photos à envoyer
+let fbApp = null, fdb = null, unsubs = [], synced = false, syncErr = '', appN = 0, warnedPerm = false;
+const inflight = new Map(), phInflight = new Set();
+const saveOut = () => lsSet(LSOUT, outbox);
+const fref = path => doc(fdb, 'equipes', syncCfg.code, ...path.split('/'));
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('délai dépassé'), { code: 'timeout' })), ms))]);
+function warnPerm() { if (warnedPerm) return; warnedPerm = true; toast("L'agenda partagé refuse l'accès : vérifie les règles de la base Firestore (voir le mode d'emploi)."); }
+function send(path, obj) { if (!syncCfg) return; outbox[path] = obj; saveOut(); refreshStat(); pushOne(path); }
+function pushOne(path) {
+  if (!fdb || !(path in outbox)) return;
+  const obj = outbox[path]; if (inflight.get(path) === obj) return; inflight.set(path, obj);
+  setDoc(fref(path), obj === null ? { del: true, sv: serverTimestamp() } : { ...obj, sv: serverTimestamp() })
+    .then(() => { if (outbox[path] === obj) { delete outbox[path]; saveOut(); } syncErr = ''; })
+    .catch(err => { syncErr = err && err.code || 'erreur'; if (syncErr === 'permission-denied') warnPerm(); })
+    .finally(() => { if (inflight.get(path) === obj) inflight.delete(path); refreshStat(); });
+}
+function flushOut() { if (!fdb) return; for (const k of Object.keys(outbox)) pushOne(k); flushPhotos(); }
+function queuePhoto(id) { if (!syncCfg || phOut.includes(id)) return; phOut.push(id); lsSet(LSPHOUT, phOut); refreshStat(); flushPhotos(); }
+async function flushPhotos() {
+  if (!fdb) return;
+  for (const id of phOut.slice()) {
+    if (phInflight.has(id)) continue; phInflight.add(id);
+    try {
+      let b = await idb.get(id);
+      if (b) {
+        let data = (await blobToDataURL(b)).split(',')[1];
+        if (data.length > 1000000) { b = await shrink(b, 1024, .6); data = (await blobToDataURL(b)).split(',')[1]; }
+        await setDoc(fref('photos/' + id), { data, type: b.type || 'image/jpeg', at: Date.now() });
+      }
+      phOut = phOut.filter(x => x !== id); lsSet(LSPHOUT, phOut);
+    } catch (e) { syncErr = e && e.code || 'erreur'; if (syncErr === 'permission-denied') warnPerm(); }
+    finally { phInflight.delete(id); refreshStat(); }
+  }
+}
+async function savePhotoDoc(id, d) {
+  const { data, type } = d.data();
+  const b = await (await fetch('data:' + (type || 'image/jpeg') + ';base64,' + data)).blob();
+  await idb.put(id, b); return b;
+}
+async function fetchPhoto(id) {
+  if (!fdb) return null;
+  try {
+    const d = await withTimeout(getDoc(fref('photos/' + id)), 20000);
+    if (d.exists()) return await savePhotoDoc(id, d);
+  } catch (e) { if (e && e.code === 'permission-denied') return null; }
+  watchPhoto(id); return null;
+}
+/* photo pas encore arrivée (l'autre téléphone est encore en train de l'envoyer) :
+   on la guette et elle s'affiche dès qu'elle est là */
+const photoWatch = new Map();
+function watchPhoto(id) {
+  if (!fdb || photoWatch.has(id) || photoWatch.size >= 40) return;
+  const stop = () => { const u = photoWatch.get(id); photoWatch.delete(id); if (u) u(); };
+  photoWatch.set(id, onSnapshot(fref('photos/' + id), async d => {
+    if (!d.exists()) return;
+    stop();
+    try { await savePhotoDoc(id, d); photoMiss.delete(id); hydrate(document); } catch (e) { }
+  }, stop));
+}
+function connectDb(cfg) {
+  disconnectDb();
+  fbApp = initializeApp(cfg, 'agenda' + (++appN));
+  fdb = initializeFirestore(fbApp, { localCache: memoryLocalCache() });
+  if (__EMU__) connectFirestoreEmulator(fdb, '127.0.0.1', 8080);
+}
+function disconnectDb() {
+  unsubs.forEach(u => { try { u(); } catch (e) { } }); unsubs = []; synced = false;
+  photoWatch.forEach(u => { try { u(); } catch (e) { } }); photoWatch.clear();
+  if (fdb) terminate(fdb).catch(() => { }); if (fbApp) deleteApp(fbApp).catch(() => { });
+  fdb = null; fbApp = null; inflight.clear();
+}
+/* Seules les modifications faites depuis la dernière réception sont téléchargées
+   (champ « sv » posé par le serveur ; une suppression laisse une marque « del »),
+   pour rester largement dans le quota gratuit même avec des années de tâches. */
+function applyRemote(snap, col, map, cl) {
+  let n = 0;
+  for (const ch of snap.docChanges()) {
+    const d = ch.doc;
+    if (ch.type === 'removed' || d.metadata.hasPendingWrites || (col + '/' + d.id) in outbox) continue;
+    const v = d.data();
+    if (v.del) { if (map.delete(d.id)) n++; } else { map.set(d.id, cl(v)); n++; }
+  }
+  if (!snap.metadata.fromCache && syncCfg) {
+    const last = syncCfg.last || {}; let hi = last[col] || { s: 0, n: 0 }, up = false;
+    for (const d of snap.docs) {
+      const t = d.metadata.hasPendingWrites ? null : d.get('sv');
+      if (t && (t.seconds > hi.s || (t.seconds === hi.s && t.nanoseconds > hi.n))) { hi = { s: t.seconds, n: t.nanoseconds }; up = true; }
+    }
+    if (up) { syncCfg.last = { ...last, [col]: hi }; lsSet(LSSYNC, syncCfg); }
+  }
+  return n;
+}
+function listen() {
+  const base = ['equipes', syncCfg.code], last = syncCfg.last || {};
+  const since = col => where('sv', '>', last[col] ? new Timestamp(last[col].s, last[col].n) : new Timestamp(0, 0));
+  const onErr = err => { syncErr = err && err.code || 'erreur'; if (syncErr === 'permission-denied') warnPerm(); refreshStat(); };
+  unsubs.push(onSnapshot(query(collection(fdb, ...base, 'events'), since('events')), { includeMetadataChanges: true }, snap => {
+    if (applyRemote(snap, 'events', events, clean)) { keepLocal(); autoBackup(); render(); check(); scheduleSoon(); }
+    if (!snap.metadata.fromCache && !synced) { synced = true; syncErr = ''; }
+    refreshStat();
+  }, onErr));
+  unsubs.push(onSnapshot(query(collection(fdb, ...base, 'notes'), since('notes')), { includeMetadataChanges: true }, snap => {
+    if (applyRemote(snap, 'notes', notes, cleanN)) { keepLocal(); autoBackup(); renderNotes(); }
+  }, onErr));
+  flushOut();
+}
+function startSync() {
+  if (!syncCfg) return;
+  try { connectDb(syncCfg.cfg); listen(); } catch (e) { syncErr = 'config'; }
+  refreshStat();
+}
+/* tout ce qui est sur ce téléphone part vers l'agenda partagé */
+function uploadAllLocal() {
+  for (const [id, e] of events) outbox['events/' + id] = e;
+  for (const [id, n] of notes) { outbox['notes/' + id] = n; n.photos.forEach(p => { if (!phOut.includes(p)) phOut.push(p); }); }
+  saveOut(); lsSet(LSPHOUT, phOut);
+}
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function genCode() { const a = new Uint32Array(24); crypto.getRandomValues(a); let s = ''; for (let i = 0; i < 24; i++) { s += CODE_CHARS[a[i] % CODE_CHARS.length]; if (i % 4 === 3 && i < 23) s += '-'; } return s; }
+function parseConfig(txt) {
+  const c = {};
+  for (const k of ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId']) {
+    const m = String(txt).match(new RegExp('["\']?' + k + '["\']?\\s*[:=]\\s*["\']([^"\'\\s]+)["\']'));
+    if (m) c[k] = m[1];
+  }
+  return c.apiKey && c.projectId && c.appId ? c : null;
+}
+const INV = 'AGENDA-EQUIPE:';
+const b64u = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+function invitation() { return INV + b64u(JSON.stringify({ v: 1, c: syncCfg.cfg, t: syncCfg.code })); }
+function parseInvitation(txt) {
+  const m = String(txt).match(/AGENDA-EQUIPE:([A-Za-z0-9_-]+)/); if (!m) return null;
+  try { const d = JSON.parse(unb64u(m[1])); if (d && d.c && d.c.apiKey && d.c.projectId && typeof d.t === 'string' && d.t.length >= 20) return { cfg: d.c, code: d.t }; } catch (e) { }
+  return null;
+}
+function syncErrText(e) {
+  const c = e && e.code;
+  if (c === 'permission-denied') return "La base refuse l'accès : les règles Firestore ne sont pas en place (voir le mode d'emploi).";
+  if (c === 'timeout' || c === 'unavailable') return "Pas de réponse de la base : vérifie la connexion internet et que la base Firestore est bien créée.";
+  if (c === 'not-found') return "Base Firestore introuvable : crée-la dans la console Firebase (Firestore Database > Créer).";
+  return 'Échec (' + (c || (e && e.message) || 'erreur') + ').';
+}
+async function createTeam() {
+  const cfg = parseConfig($('#syCfg').value);
+  if (!cfg) { $('#syErr').textContent = 'Configuration non reconnue : colle tout le bloc « firebaseConfig » (apiKey, projectId, appId…).'; return; }
+  const code = genCode();
+  $('#syErr').textContent = 'Connexion à la base…';
+  try {
+    connectDb(cfg); syncCfg = { cfg, code };
+    await withTimeout(setDoc(fref('meta/info'), { creeLe: Date.now(), par: me || '' }), 20000);
+  } catch (e) { disconnectDb(); syncCfg = null; $('#syErr').textContent = syncErrText(e); return; }
+  lsSet(LSSYNC, syncCfg); uploadAllLocal(); listen();
+  $('#syErr').textContent = ''; showSyncState(); refreshStat();
+  toast("Agenda partagé créé. Invite maintenant l'autre téléphone.");
+  shareInvitation();
+}
+async function joinTeam() {
+  const inv = parseInvitation($('#syInv').value);
+  if (!inv) { $('#syErr').textContent = "Invitation non reconnue : colle tout le message reçu (il commence par AGENDA-EQUIPE:)."; return; }
+  $('#syErr').textContent = 'Connexion à la base…';
+  try {
+    connectDb(inv.cfg); syncCfg = inv;
+    const d = await withTimeout(getDoc(fref('meta/info')), 20000);
+    if (!d.exists()) throw Object.assign(new Error('inconnue'), { code: 'invitation' });
+  } catch (e) { disconnectDb(); syncCfg = null; $('#syErr').textContent = e.code === 'invitation' ? "Cette invitation ne correspond à aucun agenda partagé." : syncErrText(e); return; }
+  let merge = false;
+  if (events.size || notes.size) {
+    merge = await ask('Ce téléphone contient déjà ' + events.size + ' tâche' + (events.size > 1 ? 's' : '') + ' et ' + notes.size + ' note' + (notes.size > 1 ? 's' : '') + '. Les ajouter à l\'agenda partagé ? Sinon, elles sont remplacées par l\'agenda partagé (une sauvegarde est faite avant).', 'Les ajouter', 'Remplacer');
+    writeBackup(ymd(today()) + '_avant-synchro-' + pad(new Date().getHours()) + pad(new Date().getMinutes()));
+  }
+  lsSet(LSSYNC, syncCfg);
+  if (merge) uploadAllLocal(); else { events = new Map(); notes = new Map(); keepLocal(); render(); }
+  listen();
+  $('#syErr').textContent = ''; showSyncState(); refreshStat();
+  toast('Ce téléphone est synchronisé avec l\'agenda partagé.');
+}
+async function stopSync() {
+  if (!await ask("Arrêter la synchronisation sur ce téléphone ? Il garde une copie de l'agenda, mais ne recevra plus les modifications des autres.", 'Arrêter')) return;
+  disconnectDb(); syncCfg = null; outbox = {}; phOut = []; lsSet(LSSYNC, null); saveOut(); lsSet(LSPHOUT, phOut);
+  showSyncState(); refreshStat(); toast('Synchronisation arrêtée sur ce téléphone.');
+}
+async function shareInvitation() {
+  const text = "Invitation à l'agenda partagé « Agenda équipe ». Dans l'appli : Réglages et sauvegardes > Synchronisation > Rejoindre, puis colle tout ce message.\n\n" + invitation();
+  if (NATIVE) { try { await Share.share({ title: 'Invitation Agenda équipe', text, dialogTitle: 'Envoyer l\'invitation' }); return; } catch (e) { if (/cancel/i.test(String(e && e.message || e))) return; } }
+  try { await navigator.clipboard.writeText(text); toast('Invitation copiée : colle-la dans un message.'); } catch (e) { toast("Impossible de partager l'invitation."); }
+}
+function showSyncState() {
+  const on = !!syncCfg;
+  $('#syncOff').hidden = on; $('#syncOn').hidden = !on;
+  $('#syncState').className = 'state ' + (on ? 'ok' : '');
+  $('#syncState').textContent = on ? 'Synchronisé avec l\'agenda partagé (projet ' + syncCfg.cfg.projectId + ').' : "Ce téléphone n'est pas synchronisé.";
+  $('#syName').value = me || '';
+}
 
 /* ---------- affichage ---------- */
 function render() { renderCal(); renderDay(); renderNext(); renderNotes(); }
@@ -143,7 +358,7 @@ function renderDay() {
   $('#dList').innerHTML = ev.length ? ev.map(e => `<div class="ev${e.fait ? ' done' : ''}" data-id="${esc(e.id)}">
     <input type="checkbox" class="tick" data-a="done" ${e.fait ? 'checked' : ''} aria-label="Marquer comme fait">
     <div><div class="h">${e.heure ? esc(hh(e.heure)) : 'Toute la journée'}</div><div class="t">${esc(e.titre)}</div>
-    <div class="meta">${e.qui ? `<span>Pour ${esc(e.qui)}</span>` : ''}<span>${esc(rapL(e.rappel))}</span></div>
+    <div class="meta">${e.qui ? `<span>Pour ${esc(e.qui)}</span>` : ''}<span>${esc(rapL(e.rappel))}</span>${typeof e.by === 'string' && e.by && syncCfg ? `<span>Ajouté par ${esc(e.by)}</span>` : ''}</div>
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>
     <div class="acts"><button class="ib" data-a="ics" aria-label="Ajouter au calendrier du téléphone">${svgPhone}</button><button class="ib" data-a="edit" aria-label="Modifier">${svgEdit}</button><button class="ib" data-a="del" aria-label="Supprimer">${svgDel}</button></div></div>`).join('')
     : '<div class="empty">Rien de prévu ce jour-là. Ajoute une tâche avec la barre en haut.</div>';
@@ -173,7 +388,7 @@ function renderNotes() {
     ${n.titre ? `<h3>${n.epingle ? svgPin : ''}<span>${esc(n.titre)}</span></h3>` : (n.epingle ? `<h3>${svgPin}</h3>` : '')}${!n.titre && !n.texte && n.photos.length ? `<h3><span>Photo${n.photos.length > 1 ? 's' : ''}</span></h3>` : ''}
     ${n.texte ? `<div class="tx${n.texte.length > 600 ? ' clip' : ''}">${esc(n.texte)}</div>` : ''}
     ${n.photos.length ? `<div class="phs">${n.photos.map((p, i) => `<button class="ph" data-ph="${i}" aria-label="Voir la photo ${i + 1}"><img data-photo="${esc(p)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
-    <div class="meta"><span>Modifiée le ${esc(new Date(n.maj).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span></div>
+    <div class="meta"><span>Modifiée le ${esc(new Date(n.maj).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>${typeof n.majBy === 'string' && n.majBy && syncCfg ? `<span>par ${esc(n.majBy)}</span>` : ''}</div>
     <div class="acts"><button class="ib" data-n="pin" aria-label="${n.epingle ? 'Désépingler' : 'Épingler'}" aria-pressed="${n.epingle}">${svgPin}</button><button class="ib" data-n="copy" aria-label="Copier le texte"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button><button class="ib" data-n="edit" aria-label="Modifier">${svgEdit}</button><button class="ib" data-n="del" aria-label="Supprimer">${svgDel}</button></div>
   </article>`).join('') : `<div class="empty">${q ? 'Aucune note ne correspond.' : 'Pas encore de note. Écris la première à gauche.'}</div>`;
   hydrate($('#nList'));
@@ -209,8 +424,8 @@ function renderPh() {
   $('#nPh').innerHTML = nPhotos.map((p, i) => `<div class="ph"><img data-photo="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="x" data-rm="${i}" aria-label="Retirer la photo ${i + 1}">×</button></div>`).join('') + Array.from({ length: phPending }, () => '<div class="ph up">Enregistrement…</div>').join('');
   hydrate($('#nPh'));
 }
-async function shrink(f) {
-  try { const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close(); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .82)); return b || f; } catch (e) { return f; }
+async function shrink(f, max = 1280, q = .78) {
+  try { const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); const k = Math.min(1, max / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close(); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); return b || f; } catch (e) { return f; }
 }
 async function addPhotos(files) {
   const arr = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name));
@@ -218,7 +433,7 @@ async function addPhotos(files) {
   const target = nEdit; phPending += arr.length; renderPh(); $('#nState').textContent = 'Enregistrement de ' + arr.length + ' photo' + (arr.length > 1 ? 's' : '') + '…';
   for (const f of arr) {
     try {
-      const b = await shrink(f); const id = 'ph' + newId(); await idb.put(id, b);
+      const b = await shrink(f); const id = 'ph' + newId(); await idb.put(id, b); queuePhoto(id);
       if (nEdit === target || (!target && nEdit)) { nPhotos.push(id); } else { const n = notes.get(target); if (n) putN(target, cleanN({ ...n, photos: [...n.photos, id], maj: Date.now(), majBy: me })); }
     } catch (e) { toast("Photo non enregistrée (mémoire du téléphone pleine ?)."); }
     finally { phPending--; renderPh(); nFlush(); }
@@ -238,7 +453,7 @@ $('#lbOv').addEventListener('click', e => { if (e.target.id === 'lbOv') closeLb(
 /* photos qui ne servent plus à aucune note ni sauvegarde : on libère la place */
 async function cleanPhotos() {
   try {
-    const used = new Set(); for (const n of notes.values()) n.photos.forEach(p => used.add(p));
+    const used = new Set(phOut); for (const n of notes.values()) n.photos.forEach(p => used.add(p)); nPhotos.forEach(p => used.add(p));
     const all = bkAll(); for (const k in all) { try { const d = JSON.parse(all[k].data); (d.notes || []).forEach(n => (n.photos || []).forEach(p => used.add(p))); } catch (e) { } }
     for (const k of await idb.keys()) if (!used.has(k)) await idb.del(k);
   } catch (e) { }
@@ -530,7 +745,18 @@ async function updateAlertState() {
   $('#alOn').hidden = notifOK && exactOK;
   $('#alOn').textContent = notifOK ? 'Autoriser les alarmes et rappels' : 'Activer les alertes';
   $('#alTest').hidden = !notifOK;
-  setStat(notifOK ? 'on' : 'off', notifOK ? 'Tout est enregistré' : 'Alertes désactivées : touche la roue');
+  refreshStat();
+}
+function refreshStat() {
+  const n = Object.keys(outbox).length + phOut.length;
+  if (syncCfg) {
+    if (syncErr === 'permission-denied') return setStat('off', 'Agenda partagé : accès refusé (règles Firestore)');
+    if (syncErr === 'config') return setStat('off', 'Agenda partagé : configuration invalide');
+    if (n) return setStat('off', n + ' modification' + (n > 1 ? 's' : '') + " en attente d'envoi (gardée" + (n > 1 ? 's' : '') + ' sur ce téléphone)');
+    if (!synced) return setStat('', "Connexion à l'agenda partagé…");
+  }
+  if (NATIVE && !notifOK) return setStat('off', 'Alertes désactivées : touche la roue');
+  setStat('on', syncCfg ? "Synchronisé avec l'équipe" : 'Tout est enregistré');
 }
 async function enableAlerts() {
   if (!NATIVE) return;
@@ -627,10 +853,16 @@ async function restore(arr, label, narr) {
   if (!Array.isArray(arr)) { toast('Sauvegarde illisible.'); return false; }
   if (!await ask('Remplacer tout l\'agenda par la sauvegarde ' + label + ' (' + arr.length + ' tâche' + (arr.length > 1 ? 's' : '') + (Array.isArray(narr) ? ', ' + narr.length + ' note' + (narr.length > 1 ? 's' : '') : '') + ') ? Une sauvegarde de l\'état actuel est faite avant.', 'Restaurer')) return false;
   writeBackup(ymd(today()) + '_avant-restauration-' + pad(new Date().getHours()) + pad(new Date().getMinutes()));
+  const oldE = new Set(events.keys()), oldN = new Set(notes.keys());
   events = new Map(); for (const e of arr) if (e && e.id) events.set(e.id, clean(e));
   if (Array.isArray(narr)) { notes = new Map(); for (const n of narr) if (n && n.id) notes.set(n.id, cleanN(n)); }
   if (nEdit && !notes.has(nEdit)) endNEdit();
-  changed(); render(); toast('Agenda restauré.'); listBackups(); return true;
+  if (syncCfg) {
+    for (const id of oldE) if (!events.has(id)) outbox['events/' + id] = null;
+    if (Array.isArray(narr)) for (const id of oldN) if (!notes.has(id)) outbox['notes/' + id] = null;
+    uploadAllLocal(); flushOut();
+  }
+  changed(); render(); refreshStat(); toast('Agenda restauré.'); listBackups(); return true;
 }
 $('#bkList').addEventListener('click', e => { const b = e.target.closest('[data-bk]'); if (!b) return; try { const d = JSON.parse(bkAll()[b.dataset.bk].data); restore(d.events, 'du ' + new Date(d.at).toLocaleString('fr-FR'), d.notes); } catch (err) { toast('Sauvegarde illisible.'); } });
 $('#bkIcs').onclick = () => { const up = list().filter(e => !e.fait && start(e) >= today()); if (!up.length) { toast('Aucune tâche à venir à exporter.'); return; } shareFile('agenda-equipe-' + ymd(today()) + '.ics', ics(up), 'text/calendar'); };
@@ -660,7 +892,14 @@ $('#bkFile').addEventListener('change', async e => {
 });
 
 /* ---------- réglages ---------- */
-async function openSettings() { listBackups(); await updateAlertState(); showAiState(); $('#bkOv').classList.add('show'); }
+async function openSettings() { listBackups(); showSyncState(); showAiState(); $('#syErr').textContent = ''; $('#bkOv').classList.add('show'); await updateAlertState(); }
+$('#syCreateB').onclick = () => { $('#syCreate').hidden = false; $('#syJoin').hidden = true; $('#syErr').textContent = ''; $('#syCfg').focus(); };
+$('#syJoinB').onclick = () => { $('#syJoin').hidden = false; $('#syCreate').hidden = true; $('#syErr').textContent = ''; $('#syInv').focus(); };
+$('#syCreateGo').onclick = createTeam;
+$('#syJoinGo').onclick = joinTeam;
+$('#syInvite').onclick = shareInvitation;
+$('#syStop').onclick = stopSync;
+$('#syName').addEventListener('input', () => { me = $('#syName').value.trim().slice(0, 40) || null; lsSet(LSNAME, me); });
 $('#setBtn').onclick = openSettings; $('#footSet').onclick = openSettings;
 $('#bkClose').onclick = () => $('#bkOv').classList.remove('show');
 function showAiState() {
@@ -709,20 +948,25 @@ function setStat(kind, txt) { $('#dot').className = 'dot ' + kind; $('#stat').te
 async function boot() {
   await restoreMirror();
   loadLocal();
+  syncCfg = lsGet(LSSYNC); outbox = lsGet(LSOUT) || {}; phOut = lsGet(LSPHOUT) || []; me = lsGet(LSNAME) || me;
   aiKey = lsGet(LSKEY) || '';
   showAiState();
   render(); check();
   $('#fD').value = sel;
   { const d = lsGet(LSDR); if (d) { if (d.ia) setIa(d.ia); if (d.editId && events.has(d.editId)) { startEdit(d.editId); for (const f of FIELDS) if (d[f] != null && d[f] !== '') $('#' + f).value = d[f]; } } }
   autoBackup();
-  setStat('on', 'Tout est enregistré');
+  for (const k in outbox) { const [c, id] = k.split('/'); const M = c === 'events' ? events : c === 'notes' ? notes : null; if (M) outbox[k] === null ? M.delete(id) : M.set(id, c === 'events' ? clean(outbox[k]) : cleanN(outbox[k])); }
+  if (syncCfg) { render(); startSync(); }
+  refreshStat();
+  addEventListener('online', flushOut);
+  setInterval(() => { if (Object.keys(outbox).length || phOut.length) flushOut(); }, 30000);
   setTimeout(cleanPhotos, 4000);
-  if (!NATIVE) { setStat('', 'Version navigateur : enregistré dans ce navigateur'); return; }
+  if (!NATIVE) return;
   try { await SystemBars.setStyle({ style: SystemBarsStyle.Dark, bar: SystemBarType.StatusBar }); await SystemBars.setStyle({ style: SystemBarsStyle.Default, bar: SystemBarType.NavigationBar }); } catch (e) { }
   try { const i = await App.getInfo(); $('#appVer').textContent = 'Agenda équipe – version ' + i.version + ' (' + i.build + ')'; } catch (e) { }
   App.addListener('backButton', () => { if (closeTop()) return; if (!$('#noView').hidden) { showTab('agenda'); return; } App.minimizeApp(); });
   App.addListener('pause', flushAll);
-  App.addListener('resume', () => { render(); check(); updateAlertState().then(scheduleSoon); });
+  App.addListener('resume', () => { render(); check(); flushOut(); updateAlertState().then(scheduleSoon); });
   await initNotifs();
 }
 boot();

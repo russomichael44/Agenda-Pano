@@ -92,6 +92,8 @@ jobs:
 
           **Installer** : sur le téléphone, ouvre cette page, touche **Agenda-equipe.apk** dans « Assets », puis ouvre le fichier téléchargé. Android demande d'autoriser l'installation depuis ton navigateur : accepte, puis touche **Installer**.
 
+          **Plusieurs téléphones** : pour partager le même agenda, suis le mode d'emploi « Synchroniser plusieurs téléphones » : https://github.com/${GITHUB_REPOSITORY}#synchroniser-plusieurs-t%C3%A9l%C3%A9phones
+
           ${SIGN_TXT}
 
           Code source : commit ${GITHUB_SHA::7} (branche ${GITHUB_REF_NAME}).

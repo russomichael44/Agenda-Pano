@@ -17,6 +17,8 @@ await build({
   outfile: join(www, 'app.js'),
   legalComments: 'none',
   logLevel: 'info',
+  // AGENDA_EMU=1 : version de test reliée à l'émulateur Firestore local (jamais dans l'APK)
+  define: { __EMU__: process.env.AGENDA_EMU ? 'true' : 'false' },
 });
 
 const fontsOut = join(www, 'fonts');
