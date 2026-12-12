@@ -36,6 +36,18 @@ const cap1 = s => s.replace(/^./, c => c.toUpperCase());
 const hh = h => h.replace(':', 'h');
 const RAP = { '-1': "Pas d'alerte", '0': "Alerte à l'heure", '15': 'Alerte 15 min avant', '30': 'Alerte 30 min avant', '60': 'Alerte 1 h avant', '120': 'Alerte 2 h avant', '1440': 'Alerte la veille' };
 const rapL = r => RAP[r] ?? ('Alerte ' + r + ' min avant');
+/* alerte à une heure choisie (champ « alerte » : AAAA-MM-JJTHH:MM, heure locale), à la place de l'avance */
+const ALR = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d$/;
+const alOk = s => { const m = ALR.exec(typeof s === 'string' ? s : ''); return !!m && ymd(pYmd(m[1])) === m[1]; };
+const alAt = e => { const [d, h] = e.alerte.split('T'), x = pYmd(d), [H, M] = h.split(':').map(Number); x.setHours(H, M); return x; };
+const hasAl = e => !e.fait && (e.alerte ? true : e.rappel >= 0);
+const trigOf = e => e.alerte ? alAt(e).getTime() : start(e).getTime() - e.rappel * 60000;
+/* « Alerte à 7h30 », « Alerte la veille à 18h00 », « Alerte le lundi 7 décembre à 9h00 » */
+function alLabel(e) {
+  if (!e.alerte) return rapL(e.rappel);
+  const [d, h] = e.alerte.split('T'), n = Math.round((pYmd(e.date) - pYmd(d)) / 864e5);
+  return 'Alerte ' + (n === 0 ? '' : n === 1 ? 'la veille ' : 'le ' + fDay(d) + ' ') + 'à ' + hh(h);
+}
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- stockage : localStorage + copie dans les préférences Android ---------- */
@@ -107,7 +119,7 @@ const seen = new Set(lsGet(LSSEEN) || []); const snooze = lsGet(LSSN) || {};
 
 function clean(e) {
   const r = Number(e.rappel);
-  return { titre: String(e.titre || 'Sans titre').slice(0, 200), date: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : ymd(today()), heure: /^\d{2}:\d{2}$/.test(e.heure || '') ? e.heure : '', rappel: Number.isFinite(r) ? r : 30, qui: String(e.qui || '').slice(0, 80), note: String(e.note || '').slice(0, 1000), fait: !!e.fait, by: e.by || null, at: e.at || Date.now() };
+  return { titre: String(e.titre || 'Sans titre').slice(0, 200), date: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : ymd(today()), heure: /^\d{2}:\d{2}$/.test(e.heure || '') ? e.heure : '', rappel: Number.isFinite(r) ? r : 30, alerte: alOk(e.alerte) ? e.alerte : '', qui: String(e.qui || '').slice(0, 80), note: String(e.note || '').slice(0, 1000), fait: !!e.fait, by: e.by || null, at: e.at || Date.now() };
 }
 const list = () => [...events.entries()].map(([id, e]) => ({ id, ...e }));
 const nlist = () => [...notes.entries()].map(([id, n]) => ({ id, ...n }));
@@ -385,7 +397,7 @@ function renderDay() {
   $('#dList').innerHTML = ev.length ? ev.map(e => `<div class="ev${e.fait ? ' done' : ''}" data-id="${esc(e.id)}">
     <input type="checkbox" class="tick" data-a="done" ${e.fait ? 'checked' : ''} aria-label="Marquer comme fait">
     <div><div class="h">${e.heure ? esc(hh(e.heure)) : 'Toute la journée'}</div><div class="t">${esc(e.titre)}</div>
-    <div class="meta">${e.qui ? `<span>Pour ${esc(e.qui)}</span>` : ''}<span>${esc(rapL(e.rappel))}</span>${typeof e.by === 'string' && e.by && syncCfg ? `<span>Ajouté par ${esc(e.by)}</span>` : ''}</div>
+    <div class="meta">${e.qui ? `<span>Pour ${esc(e.qui)}</span>` : ''}<span>${esc(alLabel(e))}</span>${typeof e.by === 'string' && e.by && syncCfg ? `<span>Ajouté par ${esc(e.by)}</span>` : ''}</div>
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>
     <div class="acts"><button class="ib" data-a="ics" aria-label="${NATIVE ? 'Ajouter au calendrier du téléphone' : 'Exporter vers un calendrier (.ics)'}" title="${NATIVE ? 'Ajouter au calendrier du téléphone' : 'Exporter vers un calendrier (Outlook, Google Agenda…)'}">${NATIVE ? svgPhone : svgCal}</button><button class="ib" data-a="edit" aria-label="Modifier">${svgEdit}</button><button class="ib" data-a="del" aria-label="Supprimer">${svgDel}</button></div></div>`).join('')
     : '<div class="empty">Rien de prévu ce jour-là. Ajoute une tâche avec la barre en haut.</div>';
@@ -541,19 +553,45 @@ $('#dList').addEventListener('click', async ev => {
   if (a.dataset.a === 'edit') { startEdit(id); }
   if (a.dataset.a === 'ics') { toPhoneCalendar({ id, ...e }); }
 });
-function startEdit(id) { const e = events.get(id); if (!e) return; editId = id; $('#edOv').classList.add('show'); $('#fT').value = e.titre; $('#fD').value = e.date; $('#fH').value = e.heure; $('#fR').value = String(e.rappel); if ($('#fR').value !== String(e.rappel)) $('#fR').value = '30'; $('#fQ').value = e.qui; $('#fN').value = e.note; $('#fT').focus({ preventScroll: true }); saveDraft(); }
+function startEdit(id) {
+  const e = events.get(id); if (!e) return; editId = id; $('#edOv').classList.add('show');
+  $('#fT').value = e.titre; $('#fD').value = e.date; $('#fH').value = e.heure; $('#fQ').value = e.qui; $('#fN').value = e.note;
+  $('#fAD').value = ''; $('#fAH').value = ''; $('#fR').value = String(e.rappel);
+  if (e.alerte) { $('#fR').value = 'x'; [$('#fAD').value, $('#fAH').value] = e.alerte.split('T'); }
+  else if ($('#fR').value !== String(e.rappel)) { if (e.rappel >= 0) { $('#fR').value = 'x'; alertFill(e.rappel); } else $('#fR').value = '-1'; }
+  lastR = $('#fR').value === 'x' ? '30' : $('#fR').value; fDprev = e.date; alertUi();
+  $('#fT').focus({ preventScroll: true }); saveDraft();
+}
+/* alerte à une heure choisie : jour + heure, proposés à partir de l'alerte choisie avant */
+let lastR = '30', fDprev = '';
+function alertUi() { const x = $('#fR').value === 'x'; $('#fAW').hidden = !x; $('#fAD').required = x; $('#fAH').required = x; }
+function alertFill(r) {
+  if (!$('#fD').value) return;
+  const t = new Date(start({ date: $('#fD').value, heure: $('#fH').value }).getTime() - Math.max(0, +r || 0) * 60000);
+  $('#fAD').value = ymd(t); $('#fAH').value = pad(t.getHours()) + ':' + pad(t.getMinutes());
+}
+$('#fR').addEventListener('change', () => { if ($('#fR').value === 'x') { if (!$('#fAH').value) alertFill(lastR); } else lastR = $('#fR').value; alertUi(); });
+/* la tâche change de jour : l'alerte choisie suit (même écart en jours) */
+$('#fD').addEventListener('change', () => {
+  const d = $('#fD').value;
+  if ($('#fR').value === 'x' && alOk($('#fAD').value + 'T00:00') && alOk(fDprev + 'T00:00') && alOk(d + 'T00:00')) $('#fAD').value = ymd(addD(pYmd($('#fAD').value), Math.round((pYmd(d) - pYmd(fDprev)) / 864e5)));
+  if (d) fDprev = d;
+});
 let dTimer = null;
-const FIELDS = ['fT', 'fD', 'fH', 'fR', 'fQ', 'fN'];
+const FIELDS = ['fT', 'fD', 'fH', 'fR', 'fAD', 'fAH', 'fQ', 'fN'];
 function saveDraft() { clearTimeout(dTimer); dTimer = null; const d = { ia: $('#ia').value, editId }; for (const f of FIELDS) d[f] = $('#' + f).value; lsSet(LSDR, d); }
 function draftSoon() { clearTimeout(dTimer); dTimer = setTimeout(saveDraft, 400); }
 $('#form').addEventListener('input', draftSoon); $('#ia').addEventListener('input', draftSoon);
-function endEdit() { editId = null; $('#form').reset(); $('#fR').value = '30'; $('#fD').value = sel; $('#edOv').classList.remove('show'); saveDraft(); }
+function endEdit() { editId = null; $('#form').reset(); $('#fR').value = '30'; lastR = '30'; alertUi(); $('#fD').value = sel; fDprev = sel; $('#edOv').classList.remove('show'); saveDraft(); }
 $('#fCancel').onclick = endEdit;
 $('#form').addEventListener('submit', ev => {
   ev.preventDefault();
   if (!editId || !events.get(editId)) { endEdit(); return; }
   const base = events.get(editId);
-  const e = clean({ ...base, titre: $('#fT').value.trim(), date: $('#fD').value, heure: $('#fH').value, rappel: $('#fR').value, qui: $('#fQ').value.trim(), note: $('#fN').value.trim() });
+  const ax = $('#fR').value === 'x', alerte = ax ? ($('#fAD').value || $('#fD').value) + 'T' + $('#fAH').value : '';
+  const e = clean({ ...base, titre: $('#fT').value.trim(), date: $('#fD').value, heure: $('#fH').value, rappel: ax ? 0 : $('#fR').value, alerte, qui: $('#fQ').value.trim(), note: $('#fN').value.trim() });
+  // avance équivalente gardée dans « rappel » : les appareils pas encore à jour sonnent à la même heure
+  if (e.alerte) e.rappel = Math.max(0, Math.round((start(e) - alAt(e)) / 60000));
   const id = editId; put(id, e); endEdit(); goTo(e.date); toast('Tâche modifiée.');
 });
 
@@ -730,11 +768,11 @@ let actx = null;
 addEventListener('pointerdown', () => { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } else if (actx.state === 'suspended') actx.resume().catch(() => { }); }, { passive: true });
 function beep() { if (!actx) return; try { const t = actx.currentTime;[0, .35, .7].forEach(o => { const g = actx.createGain(), os = actx.createOscillator(); os.frequency.value = 880; os.type = 'sine'; g.gain.setValueAtTime(.0001, t + o); g.gain.exponentialRampToValueAtTime(.3, t + o + .02); g.gain.exponentialRampToValueAtTime(.0001, t + o + .25); os.connect(g).connect(actx.destination); os.start(t + o); os.stop(t + o + .3); }); } catch (e) { } try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) { } }
 const queue = []; let shown = null; const baseTitle = document.title;
-const alertKey = e => e.id + '@' + e.date + e.heure + '/' + e.rappel;
+const alertKey = e => e.id + '@' + e.date + e.heure + '/' + (e.alerte || e.rappel);
 /* tout ce qui doit sonner : tâches (avec leur avance) et notes avec un rappel */
 function remItems() {
   const out = [];
-  for (const e of list()) if (!e.fait && e.rappel >= 0) { const s = start(e).getTime(); out.push({ key: alertKey(e), id: e.id, s, trig: s - e.rappel * 60000 }); }
+  for (const e of list()) if (hasAl(e)) out.push({ key: alertKey(e), id: e.id, s: start(e).getTime(), trig: trigOf(e) });
   for (const n of nlist()) if (n.rDate) { const s = nStart(n).getTime(); out.push({ key: noteKey(n), id: n.id, s, trig: s }); }
   return out;
 }
@@ -745,7 +783,7 @@ function check() {
   if (shown && !live.has(shown.key)) closeAlert();
   for (const { key, id, s, trig } of items) {
     if (snooze[key]) { if (now >= snooze[key]) { delete snooze[key]; lsSet(LSSN, snooze); queue.push({ key, id }); } continue; }
-    if (now >= trig && now < s + 2 * 3600000 && !seen.has(key) && !queue.some(q => q.key === key) && (!shown || shown.key !== key)) { seen.add(key); queue.push({ key, id }); }
+    if (now >= trig && now < Math.max(s, trig) + 2 * 3600000 && !seen.has(key) && !queue.some(q => q.key === key) && (!shown || shown.key !== key)) { seen.add(key); queue.push({ key, id }); }
   }
   lsSet(LSSEEN, [...seen].slice(-300));
   if (!shown && queue.length) showAlert(queue.shift());
@@ -788,10 +826,12 @@ let notifOK = false, exactOK = true;
 const notifId = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (Math.abs(h) % 2000000000) + 1; };
 function whenText(e) {
   if (!e.heure) return cap1(fDay(e.date)) + ', toute la journée';
-  const r = +e.rappel, at = 'à ' + hh(e.heure);
-  if (r <= 0) return 'Maintenant, ' + at;
+  const r = e.alerte ? Math.round((start(e) - alAt(e)) / 60000) : +e.rappel, at = 'à ' + hh(e.heure);
+  if (r < 0) return cap1(fDay(e.date)) + ' ' + at;
+  if (r === 0) return 'Maintenant, ' + at;
   if (r < 60) return 'Dans ' + r + ' min, ' + at;
   if (r < 1440 && r % 60 === 0) return 'Dans ' + r / 60 + ' h, ' + at;
+  if (r < 1440 && Number.isInteger(r)) return 'Dans ' + Math.floor(r / 60) + ' h ' + pad(r % 60) + ', ' + at;
   if (r === 1440) return 'Demain ' + at;
   return cap1(fDay(e.date)) + ' ' + at;
 }
@@ -804,8 +844,8 @@ async function doSchedule() {
   if (old.length) await LocalNotifications.cancel({ notifications: old });
   const now = Date.now(), items = [];
   for (const e of list()) {
-    if (e.fait || e.rappel < 0) continue;
-    const trig = start(e).getTime() - e.rappel * 60000;
+    if (!hasAl(e)) continue;
+    const trig = trigOf(e);
     if (trig > now + 3000) items.push({ e, trig, key: alertKey(e), nid: notifId(alertKey(e)) });
   }
   for (const n of nlist()) {
@@ -927,7 +967,7 @@ function ics(arr) {
     else { const a = pYmd(e.date), b = addD(a, 1); s += 'DTSTART;VALUE=DATE:' + ymd(a).replace(/-/g, '') + '\r\nDTEND;VALUE=DATE:' + ymd(b).replace(/-/g, '') + '\r\n'; }
     s += 'SUMMARY:' + icsEsc(e.titre) + '\r\n';
     const desc = [e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' - '); if (desc) s += 'DESCRIPTION:' + icsEsc(desc) + '\r\n';
-    if (e.rappel >= 0) s += 'BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:' + icsEsc(e.titre) + '\r\nTRIGGER:-PT' + (e.heure ? e.rappel : Math.max(0, e.rappel - 480)) + 'M\r\nEND:VALARM\r\n';
+    if (e.alerte || e.rappel >= 0) { const m = Math.round((trigOf(e) - (e.heure ? start(e) : pYmd(e.date))) / 60000); s += 'BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:' + icsEsc(e.titre) + '\r\nTRIGGER:' + (m < 0 ? '-PT' + -m : 'PT' + m) + 'M\r\nEND:VALARM\r\n'; }
     s += 'END:VEVENT\r\n';
   }
   return s + 'END:VCALENDAR\r\n';
@@ -1092,7 +1132,7 @@ async function boot() {
   showAiState();
   render(); check();
   $('#fD').value = sel;
-  { const d = lsGet(LSDR); if (d) { if (d.ia) setIa(d.ia); if (d.editId && events.has(d.editId)) { startEdit(d.editId); for (const f of FIELDS) if (d[f] != null && d[f] !== '') $('#' + f).value = d[f]; } } }
+  { const d = lsGet(LSDR); if (d) { if (d.ia) setIa(d.ia); if (d.editId && events.has(d.editId)) { startEdit(d.editId); for (const f of FIELDS) if (d[f] != null && d[f] !== '') $('#' + f).value = d[f]; fDprev = $('#fD').value; alertUi(); } } }
   autoBackup();
   for (const k in outbox) { const [c, id] = k.split('/'); const M = c === 'events' ? events : c === 'notes' ? notes : null; if (M) outbox[k] === null ? M.delete(id) : M.set(id, c === 'events' ? clean(outbox[k]) : cleanN(outbox[k])); }
   if (syncCfg) { render(); startSync(); }

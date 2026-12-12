@@ -202,7 +202,7 @@ public final class BackgroundSync {
             // toujours le même élément, à la même heure, pas fait, et pas déjà pris en charge par l'appli
             if (key.equals(AgendaPlan.activeKey(e)) && !key.equals(AgendaPlan.activeKey(local.get(mk))) && !notified.contains(key)) {
                 AgendaPlan.Alarm a = new AgendaPlan.Alarm(e, key, System.currentTimeMillis());
-                if (post(c, a, AgendaPlan.body(e, AgendaPlan.whenText(e)))) notified.add(key);
+                if (post(c, a, AgendaPlan.body(e, AgendaPlan.whenText(e, zone)))) notified.add(key);
             }
             JSONArray left = new JSONArray();
             int nid = AgendaPlan.notifId(key);

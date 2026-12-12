@@ -105,7 +105,8 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
 .btns .prim{flex:1}
 .note{font-size:13px;color:var(--mut);margin:12px 0 0}
 @media(max-width:600px){.ev{grid-template-columns:auto minmax(0,1fr)}.acts{grid-column:2}.ib{width:48px;min-height:44px}}
-@media(max-width:420px){.row{grid-template-columns:minmax(0,1fr)}}
+#fAW{display:contents}
+@media(max-width:420px){.row{grid-template-columns:minmax(0,1fr)}#fQL{order:1}}
 
 #noView{padding:24px 0 40px}
 .ngrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:24px;align-items:start}
@@ -285,9 +286,14 @@ button.lnk{background:none;border:0;padding:0;min-height:auto;color:var(--acc);t
               <option value="60">1 h avant</option>
               <option value="120">2 h avant</option>
               <option value="1440">La veille</option>
+              <option value="x">À une heure précise…</option>
             </select>
           </label>
-          <label>Pour qui<input id="fQ" placeholder="Ex. Nadine, atelier…"></label>
+          <label id="fQL">Pour qui<input id="fQ" placeholder="Ex. Nadine, atelier…"></label>
+          <div id="fAW" hidden>
+            <label>Jour de l'alerte<input type="date" id="fAD"></label>
+            <label>Heure de l'alerte<input type="time" id="fAH"></label>
+          </div>
         </div>
         <label>Note<textarea id="fN" rows="2" placeholder="Adresse, matériel, contact…"></textarea></label>
         <div class="btns"><button class="prim" id="fSave">Enregistrer</button><button type="button" id="fCancel">Annuler</button></div>

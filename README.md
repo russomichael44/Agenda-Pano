@@ -152,12 +152,18 @@ secret : elle identifie seulement le projet.
 - **Données** : tout est enregistré sur le téléphone, à chaque modification. Une copie complète
   par jour est gardée 15 jours (Réglages et sauvegardes > Sauvegardes internes).
 - **Rappels** : de vraies notifications Android, programmées à l'heure de l'alerte choisie
-  (à l'heure, 15 min, 30 min, 1 h, 2 h avant, la veille). Elles sonnent, vibrent et s'affichent
+  (à l'heure, 15 min, 30 min, 1 h, 2 h avant, la veille, ou « À une heure précise… »). Elles sonnent, vibrent et s'affichent
   en bandeau en haut de l'écran, même appli fermée et après un redémarrage du téléphone. Un
   bouton « Tester une alerte » est dans les réglages. Certaines marques (Xiaomi, Huawei, Oppo…)
   bloquent ce bandeau pour les applis installées hors Play Store : l'appli le signale, et le
   bouton « Réglages d'affichage » (Réglages et sauvegardes > Alertes) ouvre directement le bon
   écran, où activer « Afficher en pop-up », « Notifications flottantes » ou « Bannières ».
+- **Alerte à une heure précise** : dans « Modifier la tâche », Alerte > « À une heure précise… »
+  fait apparaître « Jour de l'alerte » et « Heure de l'alerte », pré-remplis avec l'alerte d'avant.
+  On choisit le moment exact, avant ou après le début (par ex. 14 h pour une tâche « toute la
+  journée », ou la veille à 18 h). Changer le jour de la tâche décale l'alerte d'autant. Elle sonne
+  sur tous les appareils (téléphone et PC) et est reprise dans l'export `.ics`. Les appareils
+  pas encore à jour sonnent à la même heure (ou au début de la tâche si l'alerte est après).
 - **Calendrier du téléphone** : l'icône téléphone d'une tâche ouvre le calendrier du téléphone
   avec la tâche pré-remplie. Les réglages exportent aussi toutes les tâches à venir en `.ics`.
 - **Notes** : titre, texte, couleur, épingle, recherche, photos (appareil photo ou galerie).

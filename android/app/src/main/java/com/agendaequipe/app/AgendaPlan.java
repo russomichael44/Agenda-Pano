@@ -51,6 +51,8 @@ public final class AgendaPlan {
 
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern HOUR = Pattern.compile("\\d{2}:\\d{2}");
+    /** alerte à une heure choisie (AAAA-MM-JJTHH:MM, heure locale), comme ALR de app.js */
+    private static final Pattern ALERTE = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})T([01]\\d|2[0-3]):[0-5]\\d");
     private static final String[] JOURS = {"dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"};
     private static final String[] MOIS = {"janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
             "septembre", "octobre", "novembre", "décembre"};
@@ -68,9 +70,21 @@ public final class AgendaPlan {
         return r == Math.rint(r) && !Double.isInfinite(r) ? Long.toString((long) r) : Double.toString(r);
     }
 
-    /** alertKey() de app.js : id@date+heure/rappel. */
+    /** alertKey() de app.js : id@date+heure/rappel, ou /alerte pour une heure choisie. */
     public static String alertKey(JSONObject e) {
-        return e.optString("id") + "@" + e.optString("date") + e.optString("heure") + "/" + num(e.optDouble("rappel", 30));
+        String a = e.optString("alerte");
+        return e.optString("id") + "@" + e.optString("date") + e.optString("heure") + "/" + (a.isEmpty() ? num(e.optDouble("rappel", 30)) : a);
+    }
+
+    /** alOk() de app.js : heure d'alerte valide (date réelle, année sur 4 chiffres à partir de 1000). */
+    static boolean alerteOk(String s) {
+        java.util.regex.Matcher m = ALERTE.matcher(s);
+        if (!m.matches()) return false;
+        try {
+            return LocalDate.parse(m.group(1)).getYear() >= 1000;
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 
     static boolean isNote(JSONObject e) {
@@ -86,7 +100,7 @@ public final class AgendaPlan {
     public static String activeKey(JSONObject e) {
         if (e == null || e.optBoolean("fait", false)) return null;
         if (isNote(e)) return noteKey(e);
-        if (e.optDouble("rappel", 30) < 0) return null;
+        if (e.optString("alerte").isEmpty() && e.optDouble("rappel", 30) < 0) return null;
         return alertKey(e);
     }
 
@@ -116,6 +130,8 @@ public final class AgendaPlan {
             e.put("date", DATE.matcher(date).matches() ? date : LocalDate.now(zone).toString());
             e.put("heure", HOUR.matcher(heure).matches() ? heure : "");
             e.put("rappel", Double.isNaN(r) || Double.isInfinite(r) ? 30 : r);
+            String alerte = str(raw, "alerte");
+            e.put("alerte", raw.opt("alerte") instanceof String && alerteOk(alerte) ? alerte : "");
             e.put("qui", cut(str(raw, "qui"), 80));
             e.put("note", cut(str(raw, "note"), 1000));
             e.put("fait", raw.optBoolean("fait", false));
@@ -188,7 +204,16 @@ public final class AgendaPlan {
         return d.atTime(hh, mm).atZone(zone).toInstant().toEpochMilli();
     }
 
+    /** alAt() de app.js : l'heure d'alerte choisie (heure locale). */
+    public static long alertAt(JSONObject e, ZoneId zone) {
+        String a = e.optString("alerte");
+        return LocalDate.parse(a.substring(0, 10)).atTime(Integer.parseInt(a.substring(11, 13)), Integer.parseInt(a.substring(14, 16)))
+                .atZone(zone).toInstant().toEpochMilli();
+    }
+
+    /** trigOf() de app.js : l'heure choisie, sinon le début moins l'avance. */
     public static long trigger(JSONObject e, ZoneId zone) {
+        if (!e.optString("alerte").isEmpty()) return alertAt(e, zone);
         return start(e, zone) - Math.round(e.optDouble("rappel", 30) * 60000);
     }
 
@@ -206,15 +231,18 @@ public final class AgendaPlan {
     }
 
     /** whenText() de app.js (nWhenText() pour une note) : texte d'une alerte qui sonne à son heure. */
-    public static String whenText(JSONObject e) {
+    public static String whenText(JSONObject e, ZoneId zone) {
         String date = e.optString("date"), heure = e.optString("heure");
         if (isNote(e)) return heure.isEmpty() ? "Rappel de note · " + cap1(fDay(date)) : "Rappel de note à " + hh(heure);
         if (heure.isEmpty()) return cap1(fDay(date)) + ", toute la journée";
-        double r = e.optDouble("rappel", 30);
+        double r = e.optString("alerte").isEmpty() ? e.optDouble("rappel", 30)
+                : Math.round((start(e, zone) - alertAt(e, zone)) / 60000.0);
         String at = "à " + hh(heure);
-        if (r <= 0) return "Maintenant, " + at;
+        if (r < 0) return cap1(fDay(date)) + " " + at;
+        if (r == 0) return "Maintenant, " + at;
         if (r < 60) return "Dans " + num(r) + " min, " + at;
         if (r < 1440 && r % 60 == 0) return "Dans " + num(r / 60) + " h, " + at;
+        if (r < 1440 && r == Math.rint(r)) return "Dans " + (long) Math.floor(r / 60) + " h " + (((long) r % 60) < 10 ? "0" : "") + ((long) r % 60) + ", " + at;
         if (r == 1440) return "Demain " + at;
         return cap1(fDay(date)) + " " + at;
     }
@@ -344,7 +372,7 @@ public final class AgendaPlan {
                 continue;
             }
             if (trig > now) p.alarms.add(new Alarm(e, keyM, trig));
-            else if (now < s + LATE_WINDOW) p.now.add(new Alarm(e, keyM, trig));
+            else if (now < Math.max(s, trig) + LATE_WINDOW) p.now.add(new Alarm(e, keyM, trig));
         }
         Collections.sort(p.alarms, (a, b) -> Long.compare(a.at, b.at));
         while (p.alarms.size() > MAX_ALARMS) p.alarms.remove(p.alarms.size() - 1);
