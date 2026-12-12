@@ -13,6 +13,7 @@ import { App } from '@capacitor/app';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
+import FB_DEFAULT from './firebase-config.js';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { initializeFirestore, memoryLocalCache, doc, collection, query, where, setDoc, getDoc, onSnapshot, serverTimestamp, Timestamp, terminate, connectFirestoreEmulator } from 'firebase/firestore';
 
@@ -140,7 +141,7 @@ function delN(id) { notes.delete(id); changed(); renderNotes(); send('notes/' + 
 let syncCfg = lsGet(LSSYNC);            // { cfg: config Firebase, code: code d'équipe }
 let outbox = lsGet(LSOUT) || {};         // 'events/<id>' ou 'notes/<id>' -> objet, ou null pour supprimer
 let phOut = lsGet(LSPHOUT) || [];        // photos à envoyer
-let fbApp = null, fdb = null, unsubs = [], synced = false, syncErr = '', appN = 0, warnedPerm = false;
+let fbApp = null, fdb = null, unsubs = [], synced = false, syncErr = '', appN = 0, warnedPerm = false, rulesOpen = false, warnedRules = false;
 const inflight = new Map(), phInflight = new Set();
 const saveOut = () => lsSet(LSOUT, outbox);
 const fref = path => doc(fdb, 'equipes', syncCfg.code, ...path.split('/'));
@@ -244,6 +245,16 @@ function listen() {
     if (applyRemote(snap, 'notes', notes, cleanN)) { keepLocal(); autoBackup(); renderNotes(); }
   }, onErr));
   flushOut();
+  checkRules();
+}
+/* Les règles Firestore sont-elles publiées ? Une lecture hors de « equipes » doit être refusée.
+   Si elle passe, la base est en « mode test » : ouverte à tous et bloquée par Firebase au bout de 30 jours. */
+async function checkRules() {
+  const db = fdb; if (!db) return;
+  try { await withTimeout(getDoc(doc(db, 'controle-regles', 'x')), 15000); if (db === fdb) rulesOpen = true; }
+  catch (e) { if (e && e.code === 'permission-denied') rulesOpen = false; }
+  if (rulesOpen && !warnedRules) { warnedRules = true; toast("Base Firebase non protégée : publie les règles de sécurité (Réglages > Synchronisation)."); }
+  showSyncState(); refreshStat();
 }
 function startSync() {
   if (!syncCfg) return;
@@ -271,7 +282,13 @@ const b64u = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').repl
 const unb64u = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 function invitation() { return INV + b64u(JSON.stringify({ v: 1, c: syncCfg.cfg, t: syncCfg.code })); }
 function parseInvitation(txt) {
-  const m = String(txt).match(/AGENDA-EQUIPE:([A-Za-z0-9_-]+)/); if (!m) return null;
+  const m = String(txt).match(/AGENDA-EQUIPE:([A-Za-z0-9_-]+)/);
+  if (!m) {
+    // code d'équipe tapé à la main (base intégrée à l'appli) : 24 caractères, tirets et espaces facultatifs
+    const c = String(txt).toUpperCase().replace(/[\s-]/g, '');
+    if (c.length === 24 && [...c].every(ch => CODE_CHARS.includes(ch))) return { cfg: FB_DEFAULT, code: c.match(/.{4}/g).join('-') };
+    return null;
+  }
   try { const d = JSON.parse(unb64u(m[1])); if (d && d.c && d.c.apiKey && d.c.projectId && typeof d.t === 'string' && d.t.length >= 20) return { cfg: d.c, code: d.t }; } catch (e) { }
   return null;
 }
@@ -283,7 +300,7 @@ function syncErrText(e) {
   return 'Échec (' + (c || (e && e.message) || 'erreur') + ').';
 }
 async function createTeam() {
-  const cfg = parseConfig($('#syCfg').value);
+  const txt = $('#syCfg').value.trim(), cfg = txt ? parseConfig(txt) : FB_DEFAULT;
   if (!cfg) { $('#syErr').textContent = 'Configuration non reconnue : colle tout le bloc « firebaseConfig » (apiKey, projectId, appId…).'; return; }
   const code = genCode();
   $('#syErr').textContent = 'Connexion à la base…';
@@ -298,7 +315,7 @@ async function createTeam() {
 }
 async function joinTeam() {
   const inv = parseInvitation($('#syInv').value);
-  if (!inv) { $('#syErr').textContent = "Invitation non reconnue : colle tout le message reçu (il commence par AGENDA-EQUIPE:)."; return; }
+  if (!inv) { $('#syErr').textContent = "Invitation non reconnue : colle tout le message reçu (avec AGENDA-EQUIPE:…), ou tape le code d'équipe de 24 caractères."; return; }
   $('#syErr').textContent = 'Connexion à la base…';
   try {
     connectDb(inv.cfg); syncCfg = inv;
@@ -318,7 +335,7 @@ async function joinTeam() {
 }
 async function stopSync() {
   if (!await ask("Arrêter la synchronisation sur cet appareil ? Il garde une copie de l'agenda, mais ne recevra plus les modifications des autres.", 'Arrêter')) return;
-  disconnectDb(); syncCfg = null; outbox = {}; phOut = []; lsSet(LSSYNC, null); saveOut(); lsSet(LSPHOUT, phOut);
+  disconnectDb(); syncCfg = null; rulesOpen = false; outbox = {}; phOut = []; lsSet(LSSYNC, null); saveOut(); lsSet(LSPHOUT, phOut);
   showSyncState(); refreshStat(); toast('Synchronisation arrêtée sur cet appareil.');
 }
 async function shareInvitation() {
@@ -332,6 +349,9 @@ function showSyncState() {
   $('#syncState').className = 'state ' + (on ? 'ok' : '');
   $('#syncState').textContent = on ? 'Synchronisé avec l\'agenda partagé (projet ' + syncCfg.cfg.projectId + ').' : "Cet appareil n'est pas synchronisé.";
   $('#syName').value = me || '';
+  const dflt = on && syncCfg.cfg.projectId === FB_DEFAULT.projectId;
+  $('#syCodeP').hidden = !dflt; if (dflt) $('#syCode').textContent = syncCfg.code;
+  $('#syRules').hidden = !(on && rulesOpen);
 }
 
 /* ---------- affichage ---------- */
@@ -775,6 +795,7 @@ function refreshStat() {
   if (syncCfg) {
     if (syncErr === 'permission-denied') return setStat('off', 'Agenda partagé : accès refusé (règles Firestore)');
     if (syncErr === 'config') return setStat('off', 'Agenda partagé : configuration invalide');
+    if (rulesOpen) return setStat('off', 'Synchronisé, mais base non protégée : règles Firestore à publier');
     if (n) return setStat('off', n + ' modification' + (n > 1 ? 's' : '') + " en attente d'envoi (gardée" + (n > 1 ? 's' : '') + ' sur cet appareil)');
     if (!synced) return setStat('', "Connexion à l'agenda partagé…");
   }
@@ -921,7 +942,7 @@ $('#bkFile').addEventListener('change', async e => {
 
 /* ---------- réglages ---------- */
 async function openSettings() { listBackups(); showSyncState(); showAiState(); $('#syErr').textContent = ''; $('#bkOv').classList.add('show'); await updateAlertState(); }
-$('#syCreateB').onclick = () => { $('#syCreate').hidden = false; $('#syJoin').hidden = true; $('#syErr').textContent = ''; $('#syCfg').focus(); };
+$('#syCreateB').onclick = () => { $('#syCreate').hidden = false; $('#syJoin').hidden = true; $('#syErr').textContent = ''; $('#syCreateGo').focus(); };
 $('#syJoinB').onclick = () => { $('#syJoin').hidden = false; $('#syCreate').hidden = true; $('#syErr').textContent = ''; $('#syInv').focus(); };
 $('#syCreateGo').onclick = createTeam;
 $('#syJoinGo').onclick = joinTeam;

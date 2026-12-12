@@ -16,6 +16,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-weight:600}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .sec a{color:var(--acc);font-weight:600}
+details summary{cursor:pointer;font-weight:600;color:var(--acc)}
 .chk{display:flex;gap:10px;align-items:center;font-weight:600;margin:4px 0 10px;cursor:pointer}.chk input{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--acc)}
 input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px;width:100%}
 [hidden]{display:none!important}
@@ -321,22 +322,27 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
       <p class="state" id="syncState"></p>
       <label>Ton prénom (affiché sur ce que tu ajoutes)<input id="syName" autocomplete="off" placeholder="Ex. Nadine"></label>
       <div id="syncOff">
-        <p>Pour que plusieurs appareils (téléphones et ordinateurs) partagent le même agenda, il faut une base Firebase gratuite. On la crée une seule fois, depuis le premier appareil. Les autres la rejoignent ensuite avec une invitation.</p>
-        <div class="btns"><button id="syJoinB">Rejoindre avec une invitation</button><button id="syCreateB">Créer l'agenda partagé</button></div>
+        <p>Pour que plusieurs appareils (téléphones et ordinateurs) partagent le même agenda : sur le premier, touche « Créer l'agenda partagé » ; sur les autres, « Rejoindre » avec l'invitation reçue ou le code d'équipe.</p>
+        <div class="btns"><button id="syJoinB">Rejoindre</button><button id="syCreateB">Créer l'agenda partagé</button></div>
         <div id="syCreate" hidden style="margin-top:10px">
-          <p>Ce bloc se trouve dans la console Firebase, une fois la base créée. Mode d'emploi pas à pas (5 minutes) : <a href="https://github.com/russomichael44/Agenda-Pano#synchroniser-plusieurs-t%C3%A9l%C3%A9phones" target="_blank" rel="noopener">ouvrir le mode d'emploi</a>.</p>
-          <label>Configuration Firebase (colle tout le bloc « firebaseConfig »)<textarea id="syCfg" rows="6" spellcheck="false" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, projectId: &quot;…&quot;, appId: &quot;…&quot; … };"></textarea></label>
+          <p>La base de l'équipe est déjà intégrée à l'appli : rien à coller. Les tâches et notes de cet appareil seront les premières de l'agenda partagé.</p>
           <div class="btns" style="margin-top:8px"><button class="prim" id="syCreateGo">Créer et synchroniser</button></div>
+          <details style="margin-top:10px"><summary>Utiliser une autre base Firebase</summary>
+            <p>Seulement pour une autre équipe avec sa propre base. Mode d'emploi : <a href="https://github.com/russomichael44/Agenda-Pano#synchroniser-plusieurs-t%C3%A9l%C3%A9phones" target="_blank" rel="noopener">ouvrir le mode d'emploi</a>.</p>
+            <label>Configuration Firebase (bloc « firebaseConfig »)<textarea id="syCfg" rows="5" spellcheck="false" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, projectId: &quot;…&quot;, appId: &quot;…&quot; … };"></textarea></label>
+          </details>
         </div>
         <div id="syJoin" hidden style="margin-top:10px">
-          <label>Invitation reçue (colle tout le message)<textarea id="syInv" rows="4" spellcheck="false" placeholder="AGENDA-EQUIPE:…"></textarea></label>
+          <label>Invitation reçue (colle tout le message) ou code d'équipe<textarea id="syInv" rows="4" spellcheck="false" placeholder="AGENDA-EQUIPE:…   ou   ABCD-EFGH-JKLM-NPQR-STUV-WXYZ"></textarea></label>
           <div class="btns" style="margin-top:8px"><button class="prim" id="syJoinGo">Rejoindre</button></div>
         </div>
         <p class="err" id="syErr" aria-live="polite"></p>
       </div>
       <div id="syncOn" hidden>
         <p>Les tâches, les notes et les photos sont partagées avec les appareils qui ont rejoint cet agenda. Sans connexion, les modifications sont gardées et envoyées dès le retour du réseau.</p>
-        <p>L'invitation donne accès à tout l'agenda : ne l'envoie qu'aux personnes de l'équipe.</p>
+        <p id="syCodeP">Code d'équipe : <b id="syCode" style="user-select:all;letter-spacing:.04em"></b><br>À taper dans « Rejoindre » sur un autre appareil, si envoyer l'invitation n'est pas pratique.</p>
+        <p>L'invitation et le code donnent accès à tout l'agenda : ne les donne qu'aux personnes de l'équipe.</p>
+        <p class="state ko" id="syRules" hidden>Base non protégée : les règles de sécurité Firestore ne sont pas publiées. Tant que ce n'est pas fait, la base est ouverte à tous et Firebase la bloquera au bout de 30 jours. <a href="https://console.firebase.google.com/project/agenda-428dd/firestore/rules" target="_blank" rel="noopener">Ouvrir les règles</a>, coller le texte du <a href="https://github.com/russomichael44/Agenda-Pano#synchroniser-plusieurs-t%C3%A9l%C3%A9phones" target="_blank" rel="noopener">mode d'emploi</a>, puis Publier.</p>
         <div class="btns"><button id="syInvite">Inviter un autre appareil</button><button id="syStop">Arrêter sur cet appareil</button></div>
       </div>
     </div>

@@ -67,23 +67,32 @@ exporter une sauvegarde avant). Si le mot de passe est perdu, il faut créer une
 ## Synchroniser plusieurs téléphones
 
 Les téléphones et PC qui ont rejoint le même agenda partagé voient les mêmes tâches, notes et
-photos, en direct. Il faut pour cela une base **Firebase** (Google), gratuite, à créer une seule fois
-(environ 5 minutes, plus simple depuis un ordinateur).
+photos, en direct. Les données passent par une base **Firebase** (Google), gratuite : celle de
+l'équipe (projet `agenda-428dd`) est déjà créée et intégrée à l'appli
+([`src/firebase-config.js`](src/firebase-config.js)).
 
-### 1. Créer la base (une seule fois)
+### 1. À faire une fois : publier les règles de sécurité
 
-1. Va sur [console.firebase.google.com](https://console.firebase.google.com) avec un compte Google
-   et crée un projet (par exemple « agenda-equipe »). Google Analytics n'est pas utile.
-2. Dans le menu **Créer** (*Build*) > **Firestore Database** > **Créer une base de données** :
-   édition **Standard**, emplacement en Europe (par exemple `europe-west9` Paris),
-   **mode production**.
-3. Onglet **Règles** de Firestore : remplace tout le texte par le contenu du fichier
-   [`firestore.rules`](firestore.rules) de ce dépôt, puis **Publier**.
-4. Roue dentée > **Paramètres du projet** > **Vos applications** > icône **`</>`** (Web) :
-   donne un nom (par exemple « appli »), sans Firebase Hosting, puis **Enregistrer**.
-   Firebase affiche un bloc `const firebaseConfig = { apiKey: "…", … };` : copie-le (sur le PC,
-   colle-le directement dans l'appli Windows ; sinon envoie-le-toi par mail ou WhatsApp pour
-   l'avoir sur le téléphone).
+Sans ces règles, la base est en « mode test » : ouverte à tous, et Firebase la bloque au bout
+de 30 jours. L'appli affiche « base non protégée » tant que ce n'est pas fait.
+
+1. Ouvre [les règles de la base](https://console.firebase.google.com/project/agenda-428dd/firestore/rules)
+   (connecté avec le compte Google qui a créé le projet).
+2. Remplace tout le texte par celui-ci, puis **Publier** :
+
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /equipes/{equipe}/{collection}/{id} {
+         allow read, write: if equipe.size() >= 24
+           && collection in ['events', 'notes', 'photos', 'meta'];
+       }
+     }
+   }
+   ```
+
+   (Même texte que le fichier [`firestore.rules`](firestore.rules).)
 
 Le plan gratuit (Spark) suffit largement : pas de carte bancaire, et les quotas (50 000 lectures
 et 20 000 écritures par jour, 1 Go de données) sont loin d'être atteints. L'appli ne télécharge
@@ -91,14 +100,22 @@ que ce qui a changé depuis la dernière fois.
 
 ### 2. Dans l'appli
 
-- **Premier appareil** (le PC est le plus pratique, pour le copier-coller) : Réglages et
-  sauvegardes (roue dentée) > **Synchronisation** > indique ton prénom > **Créer l'agenda partagé** > colle le bloc `firebaseConfig` > **Créer et
-  synchroniser**. Les tâches et notes déjà présentes partent dans l'agenda partagé, puis
-  l'appli propose d'envoyer l'invitation (WhatsApp, SMS, mail…).
+- **Premier appareil** : Réglages et sauvegardes (roue dentée) > **Synchronisation** > indique
+  ton prénom > **Créer l'agenda partagé** > **Créer et synchroniser**. Rien à coller. Les tâches
+  et notes déjà présentes partent dans l'agenda partagé, puis l'appli propose d'envoyer
+  l'invitation (WhatsApp, SMS, mail… ; sur PC elle est copiée, à coller dans un message).
 - **Autres téléphones et PC** : installe l'appli > Réglages et sauvegardes > **Synchronisation** >
-  **Rejoindre avec une invitation** > colle tout le message reçu > **Rejoindre**. Si le
-  téléphone avait déjà des tâches, l'appli demande s'il faut les ajouter à l'agenda partagé
-  ou les remplacer (une sauvegarde est faite avant).
+  **Rejoindre** > colle tout le message reçu, **ou tape le code d'équipe** (24 caractères, affiché
+  dans la Synchronisation du premier appareil) > **Rejoindre**. Si l'appareil avait déjà des
+  tâches, l'appli demande s'il faut les ajouter à l'agenda partagé ou les remplacer (une
+  sauvegarde est faite avant).
+
+**Une autre équipe avec sa propre base ?** Créer un projet sur
+[console.firebase.google.com](https://console.firebase.google.com), puis **Firestore Database** >
+**Créer une base de données** (édition Standard, Europe, mode production), publier les règles
+ci-dessus, et ajouter une application Web (`</>`) dans les paramètres du projet. Dans l'appli :
+**Créer l'agenda partagé** > « Utiliser une autre base Firebase » > coller le bloc
+`firebaseConfig` > **Créer et synchroniser**.
 
 Ensuite, tout est automatique :
 
@@ -112,7 +129,7 @@ Ensuite, tout est automatique :
   l'emporte (les sauvegardes internes quotidiennes restent disponibles).
 
 **Sécurité** : l'invitation contient un code d'équipe aléatoire de 24 caractères qui sert de
-clé. Les règles Firestore interdisent de lister les agendas : sans l'invitation, impossible de
+clé (c'est aussi le code à taper pour rejoindre). Les règles Firestore interdisent de lister les agendas : sans l'invitation, impossible de
 lire ou d'écrire dans l'agenda. Ne l'envoie qu'aux personnes de l'équipe. Si elle a circulé
 trop largement, arrête la synchronisation sur tous les téléphones, puis crée un nouvel agenda
 partagé (nouveau code) et renvoie l'invitation. La clé `apiKey` de Firebase n'est pas un
