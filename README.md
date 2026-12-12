@@ -1,8 +1,8 @@
 # Agenda équipe – application Android et Windows
 
 Agenda d'atelier pour téléphone Android (`.apk`) et PC Windows (`.exe`) : calendrier du mois,
-saisie en langage naturel (« Pose enseigne Martin lundi 14h » va dans l'agenda, « prendre le
-perfo » va dans les notes), notes en couleur avec photos, rappels qui sonnent, sauvegardes, et
+saisie en langage naturel dans l'agenda (« Pose enseigne Martin lundi 14h » ; s'il manque le jour
+ou l'heure, l'appli les demande), notes séparées en couleur avec photos, rappels qui sonnent, sauvegardes, et
 synchronisation entre plusieurs téléphones et PC.
 
 ## Télécharger et installer sur un téléphone Android

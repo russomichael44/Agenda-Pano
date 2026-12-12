@@ -193,7 +193,7 @@ button.lnk{background:none;border:0;padding:0;min-height:auto;color:var(--acc);t
       <textarea id="ia" rows="1" enterkeyhint="send" aria-label="Écrire une tâche en langage naturel" placeholder="Flocage camion MGS vendredi 10 à 9h00"></textarea>
       <button class="go" id="go"><span class="l" id="goL">Ajouter</span><span class="s">Ajouter</span></button>
     </form>
-    <p class="hint" id="hint">Écris comme tu parles. <b>« Pose enseigne Martin lundi 14h »</b> va dans l'agenda, <b>« prendre le perfo »</b> va dans les notes. S'il manque le jour ou l'heure, je te les demande.</p>
+    <p class="hint" id="hint">Écris comme tu parles, par ex. <b>« Pose enseigne Martin lundi 14h »</b>. Tout ce que tu écris ici va dans l'agenda ; s'il manque le jour ou l'heure, je te les demande. Les notes s'écrivent dans l'onglet Notes.</p>
     <div class="next" id="next" aria-label="Prochaines tâches"></div>
     </div>
   </div>
@@ -305,11 +305,11 @@ button.lnk{background:none;border:0;padding:0;min-height:auto;color:var(--acc);t
   <div class="dlg">
     <h2 id="cpTitle">Il manque une info</h2>
     <p id="cpSub"></p>
-    <label>Rendez-vous<input id="cpT"></label>
+    <label>Tâche<input id="cpT"></label>
     <div class="sec" id="cpDay"><h3>Quel jour ?</h3><div class="pick" id="cpDays"></div><input type="date" id="cpD" aria-label="Autre date"></div>
     <div class="sec" id="cpHour"><h3>À quelle heure ?</h3><div class="pick" id="cpHours"></div><input type="time" id="cpH" aria-label="Autre heure"></div>
     <p class="err" id="cpErr" aria-live="assertive"></p>
-    <div class="btns"><button class="prim" id="cpAdd">Ajouter à l'agenda</button><button id="cpNote">Mettre en note</button><button id="cpSkip">Annuler</button></div>
+    <div class="btns"><button class="prim" id="cpAdd">Ajouter à l'agenda</button><button id="cpSkip">Annuler</button></div>
   </div>
 </div>
 

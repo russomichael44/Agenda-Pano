@@ -599,30 +599,26 @@ $('#form').addEventListener('submit', ev => {
 let aiKey = '';
 const aiClient = () => new Anthropic({ apiKey: aiKey, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 45000 });
 const Element = z.object({
-  type: z.enum(['rdv', 'note']),
-  titre: z.string(), texte: z.string(), date: z.string(), heure: z.string(),
+  titre: z.string(), date: z.string(), heure: z.string(),
   journee: z.boolean(), rappel: z.number().int().nullable(), qui: z.string(), note: z.string(),
 });
 const Reponse = z.object({ elements: z.array(Element) });
 function calendarText() { let s = ''; const t = today(); for (let i = 0; i < 120; i++) { const d = addD(t, i); s += ymd(d) + ' ' + JOURS[d.getDay()] + '\n'; } return s; }
 async function askAI(txt) {
   const n = new Date();
-  const prompt = `Tu ranges ce qu'écrit un membre d'une entreprise (atelier de communication visuelle : flocage, enseignes, impression, pose) dans son agenda partagé ou dans ses notes.
+  const prompt = `Tu ajoutes à l'agenda partagé ce qu'écrit un membre d'une entreprise (atelier de communication visuelle : flocage, enseignes, impression, pose).
 Maintenant : ${JOURS[n.getDay()]} ${n.getDate()} ${MOIS[n.getMonth()]} ${n.getFullYear()}, ${pad(n.getHours())}:${pad(n.getMinutes())} (heure de Paris).
 Calendrier des 120 prochains jours (date jour) :
 ${calendarText()}
 Texte écrit :
 """${txt}"""
 
-Réponds avec la liste "elements". Chaque élément a tous les champs :
-- type "rdv" : titre, date (AAAA-MM-JJ ou vide), heure (HH:MM ou vide), journee, rappel, qui, note ; texte vide.
-- type "note" : texte ; titre, date, heure, qui, note vides, journee false, rappel null.
+Réponds avec la liste "elements" : chaque élément est une tâche de l'agenda, avec tous les champs titre, date (AAAA-MM-JJ ou vide), heure (HH:MM ou vide), journee, rappel, qui, note.
 
 Règles :
-- Par défaut UN SEUL élément. Plusieurs éléments seulement si le texte décrit clairement plusieurs rendez-vous à des moments différents. Ne crée jamais deux fois le même rendez-vous.
-- type "note" : pense-bête sans aucun jour ni heure (prendre le perfo, acheter du vinyle, penser à rappeler Paul, commander de l'encre, un code, une info). texte = la phrase propre, avec une majuscule.
-- type "rdv" : dès qu'un jour ou une heure est dit, ou si c'est clairement un chantier ou un rendez-vous (flocage, pose, livraison, rdv, réunion, client, installation, métré) même sans date.
-- Un objet à prendre ou un détail lié à un rendez-vous va dans "note" de ce rendez-vous, jamais dans un élément à part.
+- Tout ce qui est écrit va dans l'agenda, même une phrase courte sans jour ni heure (ex. "porte armée Mâcon", "prendre le perfo") : c'est une tâche, l'appli demandera ensuite le jour et l'heure.
+- Par défaut UN SEUL élément. Plusieurs éléments seulement si le texte décrit clairement plusieurs tâches à des moments différents. Ne crée jamais deux fois la même tâche.
+- Un objet à prendre ou un détail lié à une tâche va dans "note" de cette tâche, jamais dans un élément à part.
 - N'invente JAMAIS la date ni l'heure : "date" vide si aucun jour n'est dit, "heure" vide si aucune heure n'est dite. "journee": true seulement si le texte dit "toute la journée".
 - titre : court et clair, majuscule, sans date ni heure (ex. "Flocage camion MGS"). Garde les noms de clients.
 - Jour de semaine + numéro ("vendredi 10") : la date des 60 premiers jours du calendrier où les deux correspondent. S'il n'y en a pas, la prochaine date avec ce numéro, et écris dans note : "À vérifier : le 10 est un dimanche, pas un vendredi." (vrais jours).
@@ -639,9 +635,8 @@ Règles :
   if (r.stop_reason === 'refusal' || !r.parsed_output) return null;
   const out = [];
   for (const e of r.parsed_output.elements) {
-    if (e.type === 'note') { const t = String(e.texte || e.titre || '').trim(); if (t) out.push({ type: 'note', texte: t }); continue; }
-    if (!e.titre) continue;
-    out.push({ type: 'rdv', titre: String(e.titre), date: /^\d{4}-\d{2}-\d{2}$/.test(e.date || '') ? e.date : '', heure: /^\d{2}:\d{2}$/.test(e.heure || '') ? e.heure : '', allDay: !!e.journee, rappel: e.rappel ?? null, qui: e.qui || '', note: e.note || '' });
+    if (!String(e.titre || '').trim()) continue;
+    out.push({ titre: String(e.titre), date: /^\d{4}-\d{2}-\d{2}$/.test(e.date || '') ? e.date : '', heure: /^\d{2}:\d{2}$/.test(e.heure || '') ? e.heure : '', allDay: !!e.journee, rappel: e.rappel ?? null, qui: e.qui || '', note: e.note || '' });
   }
   return out;
 }
@@ -666,10 +661,9 @@ function localParse(t) {
     for (const useWd of [true, false]) { for (let i = 0; i < (useWd && mo < 0 ? 60 : 400) && !d; i++) { const x = addD(T, i); if (x.getDate() === day && (mo < 0 || x.getMonth() === mo) && (!useWd || wd < 0 || x.getDay() === wd)) d = x; } if (d) break; }
     if (d && wd >= 0 && d.getDay() !== wd) note = 'À vérifier : le ' + day + ' est un ' + JOURS[d.getDay()] + ', pas un ' + JOURS[wd] + '.';
   } else if (!d && wd >= 0) { for (let i = 0; i < 8 && !d; i++) { const x = addD(T, i); if (x.getDay() === wd && (i > 0 || (heure && heure > pad(new Date().getHours()) + ':' + pad(new Date().getMinutes())))) d = x; } }
-  if (!d && !heure && !/(rdv|rendez|flocage|pose|livraison|r[ée]union|chantier|client|install|m[ée]tr[ée])/i.test(t)) { const x = t.trim(); return [{ type: 'note', texte: x[0].toUpperCase() + x.slice(1) }]; }
   for (let k = 0; k < 2; k++) rest = rest.replace(/(^|\s)(le|à|a|pour|prochain|prochaine)(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim().replace(/[,.\-–]+$/, '').trim();
   if (!rest) rest = 'Tâche';
-  return [{ type: 'rdv', titre: rest[0].toUpperCase() + rest.slice(1), date: d ? ymd(d) : '', heure, allDay: /toute la journ/i.test(t), rappel: null, qui, note }];
+  return [{ titre: rest[0].toUpperCase() + rest.slice(1), date: d ? ymd(d) : '', heure, allDay: /toute la journ/i.test(t), rappel: null, qui, note }];
 }
 let busy = false;
 $('#iaForm').addEventListener('submit', async ev => {
@@ -687,7 +681,10 @@ $('#iaForm').addEventListener('submit', async ev => {
   }
   if (!found || !found.length) found = localParse(txt);
   setIa(''); saveDraft();
-  try { await handleItems(found); } finally { busy = false; go.disabled = false; go.innerHTML = goH; go.removeAttribute('aria-label'); }
+  try {
+    // rien d'ajouté (fenêtre annulée) : le texte revient dans la barre, rien n'est perdu
+    if (!(await handleItems(found)) && !$('#ia').value) { setIa(txt); saveDraft(); }
+  } finally { busy = false; go.disabled = false; go.innerHTML = goH; go.removeAttribute('aria-label'); }
 });
 const keyE = e => e.titre.trim().toLowerCase() + '|' + e.date + '|' + e.heure;
 function addEvent(r) {
@@ -695,31 +692,26 @@ function addEvent(r) {
   if (list().some(x => keyE(x) === keyE(e))) return null;
   const id = newId(); put(id, e); return id;
 }
-function addNote(t) {
-  t = String(t || '').trim(); if (!t) return null; t = t[0].toUpperCase() + t.slice(1);
-  if (nlist().some(n => n.texte.trim().toLowerCase() === t.toLowerCase())) return null;
-  const id = newId(); putN(id, cleanN({ titre: '', texte: t, couleur: 1, by: me, at: Date.now(), maj: Date.now(), majBy: me })); return id;
-}
+/* la barre de saisie n'ajoute qu'à l'agenda (les notes s'écrivent dans l'onglet Notes) ;
+   s'il manque le jour ou l'heure, on les demande. Renvoie le nombre de tâches traitées. */
 async function handleItems(items) {
-  const ev = [], nt = [], dup = [];
+  const ev = [], dup = [];
   for (const it of items) {
-    if (it.type === 'note') { const id = addNote(it.texte); id ? nt.push(id) : dup.push(it.texte); continue; }
     let r = it;
     if (!r.date || (!r.heure && !r.allDay)) {
       const res = await complete(r);
-      if (res.action === 'skip') continue;
-      if (res.action === 'note') { const id = addNote(res.texte); id ? nt.push(id) : dup.push(res.texte); continue; }
+      if (res.action !== 'add') continue;
       r = res.it;
     }
     const id = addEvent(r); id ? ev.push(id) : dup.push(r.titre);
   }
   let msg = '';
-  if (ev.length === 1 && !nt.length) { const e = events.get(ev[0]); msg = 'Ajouté : ' + e.titre + ' — ' + fDay(e.date) + (e.heure ? ' à ' + hh(e.heure) : ', toute la journée') + (/^À vérifier/.test(e.note) ? '. ' + e.note : ''); }
-  else if (nt.length === 1 && !ev.length) { msg = 'Ajouté aux notes : ' + notes.get(nt[0]).texte.slice(0, 70); }
-  else if (ev.length || nt.length) { const n = ev.length + nt.length; msg = [ev.length ? ev.length + ' rendez-vous' : '', nt.length ? nt.length + ' note' + (nt.length > 1 ? 's' : '') : ''].filter(Boolean).join(' et ') + ' ajouté' + (n > 1 ? 's' : '') + '.'; }
+  if (ev.length === 1) { const e = events.get(ev[0]); msg = 'Ajouté : ' + e.titre + ' — ' + fDay(e.date) + (e.heure ? ' à ' + hh(e.heure) : ', toute la journée') + (/^À vérifier/.test(e.note) ? '. ' + e.note : ''); }
+  else if (ev.length) msg = ev.length + ' tâches ajoutées.';
   if (dup.length) msg = msg ? msg + ' (déjà présent : ' + dup[0] + ')' : 'Déjà enregistré : ' + dup[0];
   if (ev.length) goTo(events.get(ev[0]).date);
-  if (msg) toast(msg, (ev.length || nt.length) ? 'Annuler' : null, () => { ev.forEach(del); nt.forEach(delN); });
+  if (msg) toast(msg, ev.length ? 'Annuler' : null, () => { ev.forEach(del); });
+  return ev.length + dup.length;
 }
 
 /* ---------- compléter un rendez-vous incomplet ---------- */
@@ -753,7 +745,6 @@ $('#cpAdd').onclick = () => {
   if (!$('#cpHour').hidden && !h && !cpAllDay) { $('#cpErr').textContent = "Choisis l'heure, ou « Toute la journée »."; return; }
   cpEnd({ action: 'add', it: { ...cpState, titre: t, date: d, heure: $('#cpHour').hidden ? cpState.heure : h, allDay: $('#cpHour').hidden ? cpState.allDay : cpAllDay } });
 };
-$('#cpNote').onclick = () => { const t = $('#cpT').value.trim() || cpState.titre; cpEnd({ action: 'note', texte: [t, cpState.note].filter(Boolean).join(' — ') }); };
 $('#cpSkip').onclick = () => cpEnd({ action: 'skip' });
 
 /* ---------- zone de saisie ---------- */
