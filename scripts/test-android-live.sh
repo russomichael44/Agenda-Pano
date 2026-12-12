@@ -8,6 +8,8 @@ APK=android/app/build/outputs/apk/debug/app-debug.apk
 CODE=essaiessaiessaiessai0123   # 24 caractères, comme un vrai code d'équipe
 DB="http://127.0.0.1:8080/v1/projects/demo-agenda/databases/(default)/documents"
 FAIL=0
+# chaque commande adb a une durée maximale : un émulateur déconnecté ne bloque pas l'essai
+adb() { timeout 90 command adb "$@"; }
 ok() { echo "OK   $*"; }
 ko() { echo "ÉCHEC $*"; FAIL=1; }
 log() { adb logcat -d -s AgendaFond:* | tail -n 40; }
