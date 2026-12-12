@@ -1,4 +1,5 @@
-"""Génère l'icône, l'écran de démarrage et le son des rappels de l'appli Android.
+"""Génère l'icône, l'écran de démarrage et le son des rappels de l'appli Android,
+ainsi que les icônes de l'application Windows (dossier desktop/).
 
 Usage : python3 scripts/make_icons.py   (à lancer depuis la racine du dépôt)
 Les fichiers produits sont déjà dans le dépôt ; ce script sert seulement à les refaire.
@@ -99,6 +100,16 @@ for p in RES.glob("drawable*/splash.png"):
     icon = legacy().resize((side, side), Image.LANCZOS)
     img.alpha_composite(icon, ((w - side) // 2, (h - side) // 2))
     img.convert("RGB").save(p)
+
+# application Windows : icône du programme (.ico multi-tailles), de la fenêtre et de la zone de notification
+DESK = Path("desktop")
+(DESK / "build").mkdir(parents=True, exist_ok=True)
+(DESK / "icons").mkdir(parents=True, exist_ok=True)
+ico = sq.resize((256, 256), Image.LANCZOS)
+ico.save(DESK / "build/icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+ico.save(DESK / "icons/icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+save(sq, DESK / "icons/icon.png", 256)
+save(sq, DESK / "icons/tray.png", 32)
 
 # son des rappels : trois bips à 880 Hz, deux fois
 raw = RES / "raw"

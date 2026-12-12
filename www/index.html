@@ -16,6 +16,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-weight:600}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .sec a{color:var(--acc);font-weight:600}
+.chk{display:flex;gap:10px;align-items:center;font-weight:600;margin:4px 0 10px;cursor:pointer}.chk input{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--acc)}
 input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px;width:100%}
 [hidden]{display:none!important}
 .wrap{max-width:1240px;margin:0 auto;padding:0 16px}
@@ -231,7 +232,7 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
           <input type="file" id="phCam" accept="image/*" capture="environment" hidden>
           <input type="file" id="phGal" accept="image/*" multiple hidden>
         </div>
-        <p class="note" style="margin-top:6px">Les photos sont gardées sur le téléphone et partagées si la synchronisation est active.</p>
+        <p class="note" style="margin-top:6px">Les photos sont gardées sur l'appareil et partagées si la synchronisation est active.</p>
       </div>
       <div><label id="swL">Couleur</label><div class="sw" id="sw" role="group" aria-labelledby="swL">
         <button type="button" class="c0" data-c="0" aria-label="Blanc" aria-pressed="true"></button>
@@ -313,14 +314,14 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
 <div class="ov" id="bkOv" role="dialog" aria-modal="true" aria-labelledby="bkTitle">
   <div class="dlg">
     <h2 id="bkTitle">Réglages et sauvegardes</h2>
-    <p>Tout s'enregistre automatiquement à chaque modification, même sans connexion. En plus, une copie complète par jour est gardée 15 jours sur ce téléphone.</p>
+    <p>Tout s'enregistre automatiquement à chaque modification, même sans connexion. En plus, une copie complète par jour est gardée 15 jours sur cet appareil.</p>
     <div class="btns"><button class="prim" id="bkClose">Fermer</button></div>
 
-    <div class="sec" id="syncSec"><h3>Synchronisation entre téléphones</h3>
+    <div class="sec" id="syncSec"><h3>Synchronisation entre appareils</h3>
       <p class="state" id="syncState"></p>
       <label>Ton prénom (affiché sur ce que tu ajoutes)<input id="syName" autocomplete="off" placeholder="Ex. Nadine"></label>
       <div id="syncOff">
-        <p>Pour que plusieurs téléphones partagent le même agenda, il faut une base Firebase gratuite. On la crée une seule fois, depuis le premier téléphone. Les autres téléphones la rejoignent ensuite avec une invitation.</p>
+        <p>Pour que plusieurs appareils (téléphones et ordinateurs) partagent le même agenda, il faut une base Firebase gratuite. On la crée une seule fois, depuis le premier appareil. Les autres la rejoignent ensuite avec une invitation.</p>
         <div class="btns"><button id="syJoinB">Rejoindre avec une invitation</button><button id="syCreateB">Créer l'agenda partagé</button></div>
         <div id="syCreate" hidden style="margin-top:10px">
           <p>Ce bloc se trouve dans la console Firebase, une fois la base créée. Mode d'emploi pas à pas (5 minutes) : <a href="https://github.com/russomichael44/Agenda-Pano#synchroniser-plusieurs-t%C3%A9l%C3%A9phones" target="_blank" rel="noopener">ouvrir le mode d'emploi</a>.</p>
@@ -334,19 +335,20 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
         <p class="err" id="syErr" aria-live="polite"></p>
       </div>
       <div id="syncOn" hidden>
-        <p>Les tâches, les notes et les photos sont partagées avec les téléphones qui ont rejoint cet agenda. Sans connexion, les modifications sont gardées et envoyées dès le retour du réseau.</p>
+        <p>Les tâches, les notes et les photos sont partagées avec les appareils qui ont rejoint cet agenda. Sans connexion, les modifications sont gardées et envoyées dès le retour du réseau.</p>
         <p>L'invitation donne accès à tout l'agenda : ne l'envoie qu'aux personnes de l'équipe.</p>
-        <div class="btns"><button id="syInvite">Inviter un autre téléphone</button><button id="syStop">Arrêter sur ce téléphone</button></div>
+        <div class="btns"><button id="syInvite">Inviter un autre appareil</button><button id="syStop">Arrêter sur cet appareil</button></div>
       </div>
     </div>
 
     <div class="sec"><h3>Alertes</h3>
-      <p>Les rappels sonnent sur ce téléphone, même appli fermée. <span class="state" id="alState"></span></p>
-      <div class="btns"><button id="alOn">Activer les alertes</button><button id="alTest">Tester une alerte</button></div>
+      <p><span id="alTxt">Les rappels sonnent sur ce téléphone, même appli fermée.</span> <span class="state" id="alState"></span></p>
+      <label class="chk" id="alBootL" hidden><input type="checkbox" id="alBoot"> Ouvrir l'agenda au démarrage de l'ordinateur (recommandé pour les rappels)</label>
+      <div class="btns"><button id="alOn">Activer les alertes</button><button id="alTest">Tester une alerte</button><button id="upChk" hidden>Rechercher une mise à jour</button></div>
     </div>
 
     <div class="sec"><h3>IA (facultatif)</h3>
-      <p>Sans IA, l'appli comprend déjà les phrases simples (« pose enseigne Martin lundi 14h »). Avec une clé API Claude, les phrases plus libres sont mieux comprises. La clé reste sur ce téléphone ; chaque phrase envoyée est facturée sur ton compte API.</p>
+      <p>Sans IA, l'appli comprend déjà les phrases simples (« pose enseigne Martin lundi 14h »). Avec une clé API Claude, les phrases plus libres sont mieux comprises. La clé reste sur cet appareil ; chaque phrase envoyée est facturée sur ton compte API.</p>
       <label>Clé API Claude<input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
       <div class="btns" style="margin-top:8px"><button id="aiSave">Enregistrer la clé</button><button id="aiDel">Retirer la clé</button></div>
       <p class="note" id="aiState"></p>
@@ -355,12 +357,12 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
     <div class="sec"><h3>Sauvegardes internes</h3><div id="bkList"><div class="empty">Chargement…</div></div></div>
 
     <div class="sec"><h3>Fichier de sauvegarde</h3>
-      <p>Pour garder une copie ailleurs (Drive, mail, WhatsApp) ou passer l'agenda sur un autre téléphone. Le fichier contient les tâches, les notes et leurs photos.</p>
+      <p>Pour garder une copie ailleurs (Drive, mail, WhatsApp) ou passer l'agenda sur un autre appareil. Le fichier contient les tâches, les notes et leurs photos.</p>
       <div class="btns"><button id="bkExport">Exporter une sauvegarde</button><button id="bkImport">Importer un fichier</button></div>
       <input type="file" id="bkFile" hidden>
     </div>
 
-    <div class="sec"><h3>Calendrier du téléphone</h3><p>Exporte toutes les tâches à venir avec leurs rappels, pour les ouvrir dans une autre application de calendrier.</p>
+    <div class="sec"><h3>Autre calendrier</h3><p>Exporte toutes les tâches à venir avec leurs rappels, pour les ouvrir dans une autre application de calendrier (Google Agenda, Outlook…).</p>
       <div class="btns"><button id="bkIcs">Exporter les tâches à venir (.ics)</button></div>
     </div>
     <p class="note" id="appVer"></p>

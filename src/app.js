@@ -1,7 +1,8 @@
 /* Agenda équipe – application Android (Capacitor).
    Reprise de la page « Agenda équipe » : agenda mensuel, saisie en langage naturel,
-   notes avec photos, rappels, sauvegardes. Tout est stocké sur le téléphone ; en option,
-   plusieurs téléphones partagent le même agenda via une base Firebase Firestore.
+   notes avec photos, rappels, sauvegardes. Tout est stocké sur l'appareil ; en option,
+   plusieurs appareils (téléphones Android, PC Windows) partagent le même agenda via une
+   base Firebase Firestore.
    Les rappels sont de vraies notifications Android (elles sonnent même appli fermée). */
 import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -16,6 +17,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { initializeFirestore, memoryLocalCache, doc, collection, query, where, setDoc, getDoc, onSnapshot, serverTimestamp, Timestamp, terminate, connectFirestoreEmulator } from 'firebase/firestore';
 
 const NATIVE = Capacitor.isNativePlatform();
+const DESK = (!NATIVE && window.agendaDesktop) || null; // application Windows (Electron, dossier desktop/)
 const AgendaNative = registerPlugin('AgendaNative');
 
 const $ = s => document.querySelector(s);
@@ -291,7 +293,7 @@ async function createTeam() {
   } catch (e) { disconnectDb(); syncCfg = null; $('#syErr').textContent = syncErrText(e); return; }
   lsSet(LSSYNC, syncCfg); uploadAllLocal(); listen();
   $('#syErr').textContent = ''; showSyncState(); refreshStat();
-  toast("Agenda partagé créé. Invite maintenant l'autre téléphone.");
+  toast("Agenda partagé créé. Invite maintenant l'autre appareil.");
   shareInvitation();
 }
 async function joinTeam() {
@@ -305,19 +307,19 @@ async function joinTeam() {
   } catch (e) { disconnectDb(); syncCfg = null; $('#syErr').textContent = e.code === 'invitation' ? "Cette invitation ne correspond à aucun agenda partagé." : syncErrText(e); return; }
   let merge = false;
   if (events.size || notes.size) {
-    merge = await ask('Ce téléphone contient déjà ' + events.size + ' tâche' + (events.size > 1 ? 's' : '') + ' et ' + notes.size + ' note' + (notes.size > 1 ? 's' : '') + '. Les ajouter à l\'agenda partagé ? Sinon, elles sont remplacées par l\'agenda partagé (une sauvegarde est faite avant).', 'Les ajouter', 'Remplacer');
+    merge = await ask('Cet appareil contient déjà ' + events.size + ' tâche' + (events.size > 1 ? 's' : '') + ' et ' + notes.size + ' note' + (notes.size > 1 ? 's' : '') + '. Les ajouter à l\'agenda partagé ? Sinon, elles sont remplacées par l\'agenda partagé (une sauvegarde est faite avant).', 'Les ajouter', 'Remplacer');
     writeBackup(ymd(today()) + '_avant-synchro-' + pad(new Date().getHours()) + pad(new Date().getMinutes()));
   }
   lsSet(LSSYNC, syncCfg);
   if (merge) uploadAllLocal(); else { events = new Map(); notes = new Map(); keepLocal(); render(); }
   listen();
   $('#syErr').textContent = ''; showSyncState(); refreshStat();
-  toast('Ce téléphone est synchronisé avec l\'agenda partagé.');
+  toast('Cet appareil est synchronisé avec l\'agenda partagé.');
 }
 async function stopSync() {
-  if (!await ask("Arrêter la synchronisation sur ce téléphone ? Il garde une copie de l'agenda, mais ne recevra plus les modifications des autres.", 'Arrêter')) return;
+  if (!await ask("Arrêter la synchronisation sur cet appareil ? Il garde une copie de l'agenda, mais ne recevra plus les modifications des autres.", 'Arrêter')) return;
   disconnectDb(); syncCfg = null; outbox = {}; phOut = []; lsSet(LSSYNC, null); saveOut(); lsSet(LSPHOUT, phOut);
-  showSyncState(); refreshStat(); toast('Synchronisation arrêtée sur ce téléphone.');
+  showSyncState(); refreshStat(); toast('Synchronisation arrêtée sur cet appareil.');
 }
 async function shareInvitation() {
   const text = "Invitation à l'agenda partagé « Agenda équipe ». Dans l'appli : Réglages et sauvegardes > Synchronisation > Rejoindre, puis colle tout ce message.\n\n" + invitation();
@@ -328,7 +330,7 @@ function showSyncState() {
   const on = !!syncCfg;
   $('#syncOff').hidden = on; $('#syncOn').hidden = !on;
   $('#syncState').className = 'state ' + (on ? 'ok' : '');
-  $('#syncState').textContent = on ? 'Synchronisé avec l\'agenda partagé (projet ' + syncCfg.cfg.projectId + ').' : "Ce téléphone n'est pas synchronisé.";
+  $('#syncState').textContent = on ? 'Synchronisé avec l\'agenda partagé (projet ' + syncCfg.cfg.projectId + ').' : "Cet appareil n'est pas synchronisé.";
   $('#syName').value = me || '';
 }
 
@@ -348,6 +350,7 @@ function renderCal() {
   }
   $('#cal').innerHTML = h;
 }
+const svgCal = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 const svgPhone = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>';
 const svgEdit = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>';
 const svgDel = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
@@ -360,7 +363,7 @@ function renderDay() {
     <div><div class="h">${e.heure ? esc(hh(e.heure)) : 'Toute la journée'}</div><div class="t">${esc(e.titre)}</div>
     <div class="meta">${e.qui ? `<span>Pour ${esc(e.qui)}</span>` : ''}<span>${esc(rapL(e.rappel))}</span>${typeof e.by === 'string' && e.by && syncCfg ? `<span>Ajouté par ${esc(e.by)}</span>` : ''}</div>
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>
-    <div class="acts"><button class="ib" data-a="ics" aria-label="Ajouter au calendrier du téléphone">${svgPhone}</button><button class="ib" data-a="edit" aria-label="Modifier">${svgEdit}</button><button class="ib" data-a="del" aria-label="Supprimer">${svgDel}</button></div></div>`).join('')
+    <div class="acts"><button class="ib" data-a="ics" aria-label="${NATIVE ? 'Ajouter au calendrier du téléphone' : 'Exporter vers un calendrier (.ics)'}" title="${NATIVE ? 'Ajouter au calendrier du téléphone' : 'Exporter vers un calendrier (Outlook, Google Agenda…)'}">${NATIVE ? svgPhone : svgCal}</button><button class="ib" data-a="edit" aria-label="Modifier">${svgEdit}</button><button class="ib" data-a="del" aria-label="Supprimer">${svgDel}</button></div></div>`).join('')
     : '<div class="empty">Rien de prévu ce jour-là. Ajoute une tâche avec la barre en haut.</div>';
 }
 function renderNext() {
@@ -435,7 +438,7 @@ async function addPhotos(files) {
     try {
       const b = await shrink(f); const id = 'ph' + newId(); await idb.put(id, b); queuePhoto(id);
       if (nEdit === target || (!target && nEdit)) { nPhotos.push(id); } else { const n = notes.get(target); if (n) putN(target, cleanN({ ...n, photos: [...n.photos, id], maj: Date.now(), majBy: me })); }
-    } catch (e) { toast("Photo non enregistrée (mémoire du téléphone pleine ?)."); }
+    } catch (e) { toast("Photo non enregistrée (mémoire pleine ?)."); }
     finally { phPending--; renderPh(); nFlush(); }
   }
 }
@@ -687,6 +690,7 @@ function showAlert(q) {
   shown = q; $('#aWhat').textContent = e.titre; $('#aWhen').textContent = rel({ ...e });
   $('#aMeta').textContent = [e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' · ');
   $('#alertOv').classList.add('show'); document.title = 'Rappel : ' + e.titre; beep(); $('#aOk').focus();
+  if (DESK) DESK.notify({ title: 'Rappel : ' + e.titre, body: [rel({ ...e }), e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' · '), date: e.date });
 }
 function closeAlert() { $('#alertOv').classList.remove('show'); document.title = baseTitle; shown = null; if (queue.length) setTimeout(() => showAlert(queue.shift()), 400); }
 $('#aOk').onclick = closeAlert;
@@ -736,6 +740,12 @@ async function doSchedule() {
   if (batch.length) await LocalNotifications.schedule({ notifications: batch });
 }
 async function updateAlertState() {
+  if (DESK) {
+    $('#alOn').hidden = true; $('#alTest').hidden = false; $('#upChk').hidden = false;
+    try { const i = await DESK.info(); $('#alBootL').hidden = !i.canBoot; $('#alBoot').checked = !!i.boot; } catch (e) { }
+    $('#alState').className = 'state'; $('#alState').textContent = '';
+    return;
+  }
   if (!NATIVE) { $('#alState').textContent = ''; $('#alOn').hidden = true; $('#alTest').hidden = true; return; }
   try { const p = await LocalNotifications.checkPermissions(); notifOK = p.display === 'granted'; } catch (e) { }
   try { const x = await LocalNotifications.checkExactNotificationSetting(); exactOK = x.exact_alarm === 'granted'; } catch (e) { exactOK = true; }
@@ -752,7 +762,7 @@ function refreshStat() {
   if (syncCfg) {
     if (syncErr === 'permission-denied') return setStat('off', 'Agenda partagé : accès refusé (règles Firestore)');
     if (syncErr === 'config') return setStat('off', 'Agenda partagé : configuration invalide');
-    if (n) return setStat('off', n + ' modification' + (n > 1 ? 's' : '') + " en attente d'envoi (gardée" + (n > 1 ? 's' : '') + ' sur ce téléphone)');
+    if (n) return setStat('off', n + ' modification' + (n > 1 ? 's' : '') + " en attente d'envoi (gardée" + (n > 1 ? 's' : '') + ' sur cet appareil)');
     if (!synced) return setStat('', "Connexion à l'agenda partagé…");
   }
   if (NATIVE && !notifOK) return setStat('off', 'Alertes désactivées : touche la roue');
@@ -782,7 +792,10 @@ async function initNotifs() {
   scheduleSoon();
 }
 $('#alOn').onclick = enableAlerts;
+$('#alBoot').onchange = async () => { if (!DESK) return; try { $('#alBoot').checked = await DESK.setBoot($('#alBoot').checked); } catch (e) { } };
+$('#upChk').onclick = () => { if (DESK) { DESK.checkUpdates(); toast('Recherche de mise à jour… une notification indiquera le résultat.'); } };
 $('#alTest').onclick = async () => {
+  if (DESK) { DESK.notify({ title: "Test d'alerte", body: "Les rappels de l'agenda s'afficheront ainsi sur cet ordinateur." }); return; }
   try {
     await LocalNotifications.schedule({ notifications: [{ id: TEST_ID, title: 'Test d\'alerte', body: 'Les rappels de l\'agenda fonctionnent sur ce téléphone.', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, channelId: 'rappels', foreground: true, isExactNotification: exactOK }] });
     toast("Alerte de test dans 5 secondes. Tu peux fermer l'appli pour vérifier.");
@@ -945,7 +958,21 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- démarrage ---------- */
 function setStat(kind, txt) { $('#dot').className = 'dot ' + kind; $('#stat').textContent = txt; }
+function platformTexts() {
+  if (NATIVE) return;
+  if (DESK) {
+    $('#alNote').textContent = "Les rappels s'affichent sur cet ordinateur tant que l'agenda est ouvert (il reste près de l'horloge quand on ferme la fenêtre). L'icône calendrier d'une tâche l'exporte vers Outlook ou un autre calendrier.";
+    $('#alTxt').textContent = "Les rappels s'affichent en notification Windows tant que l'agenda tourne : fermer la fenêtre le laisse dans la zone de notification, près de l'horloge.";
+  } else {
+    $('#alNote').textContent = "Les rappels s'affichent tant que l'agenda est ouvert dans ce navigateur.";
+    $('#alTxt').textContent = "Les rappels s'affichent tant que l'agenda est ouvert.";
+  }
+  // pas d'appareil photo sur ordinateur : un seul bouton pour choisir des images
+  $('#phCamB').hidden = true;
+  $('#phGalB').lastChild.textContent = 'Ajouter des photos';
+}
 async function boot() {
+  platformTexts();
   await restoreMirror();
   loadLocal();
   syncCfg = lsGet(LSSYNC); outbox = lsGet(LSOUT) || {}; phOut = lsGet(LSPHOUT) || []; me = lsGet(LSNAME) || me;
@@ -961,6 +988,11 @@ async function boot() {
   addEventListener('online', flushOut);
   setInterval(() => { if (Object.keys(outbox).length || phOut.length) flushOut(); }, 30000);
   setTimeout(cleanPhotos, 4000);
+  if (DESK) {
+    try { actx = new AudioContext(); } catch (e) { }
+    DESK.onOpen(d => { showTab('agenda'); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) goTo(d); });
+    try { const i = await DESK.info(); $('#appVer').textContent = 'Agenda équipe – version ' + i.version + ' (ordinateur)'; } catch (e) { }
+  }
   if (!NATIVE) return;
   try { await SystemBars.setStyle({ style: SystemBarsStyle.Dark, bar: SystemBarType.StatusBar }); await SystemBars.setStyle({ style: SystemBarsStyle.Default, bar: SystemBarType.NavigationBar }); } catch (e) { }
   try { const i = await App.getInfo(); $('#appVer').textContent = 'Agenda équipe – version ' + i.version + ' (' + i.build + ')'; } catch (e) { }

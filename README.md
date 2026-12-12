@@ -1,11 +1,11 @@
-# Agenda équipe – application Android
+# Agenda équipe – application Android et Windows
 
-Agenda d'atelier en application Android (`.apk`) : calendrier du mois, saisie en langage
-naturel (« Pose enseigne Martin lundi 14h » va dans l'agenda, « prendre le perfo » va dans
-les notes), notes en couleur avec photos, rappels qui sonnent, sauvegardes, et synchronisation entre
-plusieurs téléphones.
+Agenda d'atelier pour téléphone Android (`.apk`) et PC Windows (`.exe`) : calendrier du mois,
+saisie en langage naturel (« Pose enseigne Martin lundi 14h » va dans l'agenda, « prendre le
+perfo » va dans les notes), notes en couleur avec photos, rappels qui sonnent, sauvegardes, et
+synchronisation entre plusieurs téléphones et PC.
 
-## Télécharger et installer
+## Télécharger et installer sur un téléphone Android
 
 Lien direct vers la dernière version :
 **https://github.com/russomichael44/Agenda-Pano/releases/latest/download/Agenda-equipe.apk**
@@ -15,8 +15,35 @@ Lien direct vers la dernière version :
 3. Android demande d'autoriser l'installation depuis le navigateur : accepte, puis **Installer**.
 4. Au premier lancement, accepte les notifications : c'est ce qui fait sonner les rappels.
 
-Chaque envoi de code sur GitHub fabrique automatiquement une nouvelle version dans **Releases**
-(GitHub Actions, fichier `.github/workflows/android.yml`).
+## Télécharger et installer sur un PC Windows
+
+Lien direct vers la dernière version :
+**https://github.com/russomichael44/Agenda-Pano/releases/latest/download/Agenda-equipe-Setup.exe**
+
+1. Ouvre le lien sur le PC (Windows 10 ou 11). Si le navigateur signale un fichier peu
+   téléchargé, choisis **Conserver**.
+2. Ouvre `Agenda-equipe-Setup.exe`. L'appli n'étant pas signée par un éditeur payant, Windows
+   peut afficher « Windows a protégé votre ordinateur » : clique sur **Informations
+   complémentaires**, puis **Exécuter quand même**.
+3. L'agenda s'installe (sans droits administrateur), crée une icône sur le bureau et s'ouvre.
+
+Sur le PC :
+
+- **Rappels** : ils s'affichent en notification Windows, avec un bip. Fermer la fenêtre ne
+  quitte pas l'agenda : il reste dans la zone de notification, près de l'horloge, pour continuer
+  à prévenir. Pour le quitter vraiment : clic droit sur son icône > **Quitter**.
+- **Démarrage** : l'agenda s'ouvre (discrètement) avec Windows ; décochable dans Réglages et
+  sauvegardes > Alertes.
+- **Mises à jour** : chaque nouvelle version est téléchargée toute seule et proposée par une
+  notification ; elle s'installe au redémarrage de l'agenda. Rien à désinstaller, les données
+  restent.
+- **Synchronisation** : le PC rejoint l'agenda partagé comme un téléphone (voir plus bas) ; clic
+  droit > **Coller** dans le champ de l'invitation.
+- Les données sont dans le profil Windows (`%APPDATA%\Agenda équipe`) ; désinstaller l'appli
+  (Paramètres > Applications) ne les efface pas.
+
+Chaque envoi de code sur GitHub fabrique automatiquement une nouvelle version (APK et
+installateur Windows) dans **Releases** (GitHub Actions, fichier `.github/workflows/android.yml`).
 
 ## À faire une fois : le secret de signature
 
@@ -28,8 +55,8 @@ Ce mot de passe se range dans un secret GitHub :
 1. Sur GitHub : **Settings** du dépôt > **Secrets and variables** > **Actions** > **New repository secret**.
 2. Nom : `ANDROID_KEYSTORE_PASSWORD`
 3. Valeur : le mot de passe de signature (donné à la création du projet, à garder précieusement).
-4. Onglet **Actions** > ouvre la dernière exécution **APK Android** > **Re-run all jobs** : l'APK de
-   cette version est refait avec la bonne signature (les notes de la version l'indiquent).
+4. Onglet **Actions** > ouvre la dernière exécution > **Re-run all jobs** : l'APK de cette
+   version est refait avec la bonne signature (les notes de la version l'indiquent).
 
 Sans ce secret, l'APK est quand même produit, mais avec une signature provisoire qui change à
 chaque version : il faut alors désinstaller l'ancienne avant d'installer la nouvelle (pense à
@@ -37,8 +64,8 @@ exporter une sauvegarde avant). Si le mot de passe est perdu, il faut créer une
 
 ## Synchroniser plusieurs téléphones
 
-Les téléphones qui ont rejoint le même agenda partagé voient les mêmes tâches, notes et photos,
-en direct. Il faut pour cela une base **Firebase** (Google), gratuite, à créer une seule fois
+Les téléphones et PC qui ont rejoint le même agenda partagé voient les mêmes tâches, notes et
+photos, en direct. Il faut pour cela une base **Firebase** (Google), gratuite, à créer une seule fois
 (environ 5 minutes, plus simple depuis un ordinateur).
 
 ### 1. Créer la base (une seule fois)
@@ -52,8 +79,9 @@ en direct. Il faut pour cela une base **Firebase** (Google), gratuite, à créer
    [`firestore.rules`](firestore.rules) de ce dépôt, puis **Publier**.
 4. Roue dentée > **Paramètres du projet** > **Vos applications** > icône **`</>`** (Web) :
    donne un nom (par exemple « appli »), sans Firebase Hosting, puis **Enregistrer**.
-   Firebase affiche un bloc `const firebaseConfig = { apiKey: "…", … };` : copie-le (si tu es
-   sur ordinateur, envoie-le-toi par mail ou WhatsApp pour l'avoir sur le téléphone).
+   Firebase affiche un bloc `const firebaseConfig = { apiKey: "…", … };` : copie-le (sur le PC,
+   colle-le directement dans l'appli Windows ; sinon envoie-le-toi par mail ou WhatsApp pour
+   l'avoir sur le téléphone).
 
 Le plan gratuit (Spark) suffit largement : pas de carte bancaire, et les quotas (50 000 lectures
 et 20 000 écritures par jour, 1 Go de données) sont loin d'être atteints. L'appli ne télécharge
@@ -61,11 +89,11 @@ que ce qui a changé depuis la dernière fois.
 
 ### 2. Dans l'appli
 
-- **Premier téléphone** : Réglages et sauvegardes (roue dentée) > **Synchronisation** > indique
-  ton prénom > **Créer l'agenda partagé** > colle le bloc `firebaseConfig` > **Créer et
+- **Premier appareil** (le PC est le plus pratique, pour le copier-coller) : Réglages et
+  sauvegardes (roue dentée) > **Synchronisation** > indique ton prénom > **Créer l'agenda partagé** > colle le bloc `firebaseConfig` > **Créer et
   synchroniser**. Les tâches et notes déjà présentes partent dans l'agenda partagé, puis
   l'appli propose d'envoyer l'invitation (WhatsApp, SMS, mail…).
-- **Autres téléphones** : installe l'appli > Réglages et sauvegardes > **Synchronisation** >
+- **Autres téléphones et PC** : installe l'appli > Réglages et sauvegardes > **Synchronisation** >
   **Rejoindre avec une invitation** > colle tout le message reçu > **Rejoindre**. Si le
   téléphone avait déjà des tâches, l'appli demande s'il faut les ajouter à l'agenda partagé
   ou les remplacer (une sauvegarde est faite avant).
@@ -120,7 +148,8 @@ Structure :
 | `scripts/build.mjs` | Produit `www/app.js` (esbuild) et copie les polices dans `www/fonts` |
 | `scripts/make_icons.py` | Refait l'icône, l'écran de démarrage et le son des rappels |
 | `android/` | Projet Android (Capacitor 9) ; module natif dans `android/app/src/main/java/com/agendaequipe/app/AgendaNativePlugin.java` |
-| `.github/workflows/android.yml` | Compilation de l'APK et publication dans Releases |
+| `desktop/` | Application Windows (Electron) : `main.cjs` (fenêtre, zone de notification, notifications, mises à jour), `preload.cjs`, configuration de l'installateur dans `package.json` |
+| `.github/workflows/android.yml` | Compilation de l'APK et de l'installateur Windows, publication dans Releases |
 
 Commandes (Node.js 24, JDK 21, Android SDK) :
 
@@ -129,6 +158,15 @@ npm ci
 npm run build              # construit www/
 npx cap sync android       # copie www/ dans le projet Android
 cd android && ./gradlew assembleRelease
+```
+
+Application Windows (après `npm run build` à la racine) :
+
+```bash
+cd desktop
+npm ci
+npm start                  # lance l'appli sur l'ordinateur (développement)
+npm run dist               # fabrique dist/Agenda-equipe-Setup.exe (sous Windows)
 ```
 
 Pour essayer l'interface dans un navigateur : `npm run build`, puis servir le dossier `www/`

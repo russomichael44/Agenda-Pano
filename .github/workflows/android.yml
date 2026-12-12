@@ -1,8 +1,9 @@
-name: APK Android
+name: Applications Android et Windows
 
-# Compile l'application Android et publie l'APK dans « Releases ».
-# Se lance à chaque envoi de code. Pour refaire l'APK sans changer le code : onglet Actions >
-# dernière exécution « APK Android » > Re-run all jobs (l'APK de cette version est remplacé).
+# Compile l'application Android (APK) et l'application Windows (installateur .exe), puis les
+# publie ensemble dans « Releases ». Se lance à chaque envoi de code. Pour refaire une version
+# sans changer le code : onglet Actions > dernière exécution > Re-run all jobs (les fichiers de
+# cette version sont remplacés).
 on:
   push:
     branches: [main, 'claude/**']
@@ -20,6 +21,8 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
     steps:
       - uses: actions/checkout@v5
 
@@ -48,6 +51,7 @@ jobs:
           echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
 
       - name: Vérifier la clé de signature
+        id: sign
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
@@ -56,10 +60,10 @@ jobs:
               echo "::error::Le secret ANDROID_KEYSTORE_PASSWORD ne déverrouille pas la clé android/app/agenda-release.p12. Vérifie le mot de passe."
               exit 1
             fi
-            echo "SIGNATURE=definitive" >> "$GITHUB_ENV"
+            echo "signature=definitive" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Secret ANDROID_KEYSTORE_PASSWORD absent : APK signé avec une clé de test temporaire. Ajoute le secret pour que les mises à jour s'installent par-dessus l'ancienne version."
-            echo "SIGNATURE=provisoire" >> "$GITHUB_ENV"
+            echo "signature=provisoire" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compiler l'APK
@@ -74,36 +78,104 @@ jobs:
       - name: Garder l'APK comme artefact
         uses: actions/upload-artifact@v4
         with:
-          name: Agenda-equipe-${{ env.VERSION_NAME }}
+          name: android
           path: Agenda-equipe.apk
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Installer les dépendances
+        shell: bash
+        run: |
+          npm ci
+          npm ci --prefix desktop
+
+      - name: Construire l'interface
+        run: npm run build
+
+      - name: Construire l'installateur Windows
+        working-directory: desktop
+        shell: bash
+        run: |
+          BASE=$(node -p "require('../package.json').version")
+          VERSION_NAME="${BASE%.*}.${{ github.run_number }}"
+          node copy-www.cjs
+          npx electron-builder --win nsis --publish never -c.extraMetadata.version="$VERSION_NAME"
+          ls -la dist
+          echo "--- latest.yml"; cat dist/latest.yml
+          echo "--- app-update.yml"; cat dist/win-unpacked/resources/app-update.yml
+
+      - name: Garder l'installateur comme artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            desktop/dist/Agenda-equipe-Setup.exe
+            desktop/dist/Agenda-equipe-Setup.exe.blockmap
+            desktop/dist/latest.yml
+
+  release:
+    needs: [apk, windows]
+    # l'APK est publié même si la version Windows a échoué
+    if: ${{ !cancelled() && needs.apk.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
 
       - name: Publier dans Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNATURE: ${{ needs.apk.outputs.signature }}
         run: |
+          BASE=$(node -p "require('./package.json').version")
+          VERSION_NAME="${BASE%.*}.${{ github.run_number }}"
           TAG="v${VERSION_NAME}"
+          FILES=(dist/Agenda-equipe.apk)
+          if [ -f dist/Agenda-equipe-Setup.exe ] && [ -f dist/latest.yml ]; then
+            FILES+=(dist/Agenda-equipe-Setup.exe dist/Agenda-equipe-Setup.exe.blockmap dist/latest.yml)
+            WIN_TXT="**PC Windows** : télécharge **Agenda-equipe-Setup.exe** dans « Assets » et ouvre-le. Comme l'appli n'est pas signée par un éditeur payant, le navigateur peut demander de **Conserver** le fichier, puis Windows peut afficher « Windows a protégé votre ordinateur » : clique sur **Informations complémentaires** puis **Exécuter quand même**. L'agenda s'installe et s'ouvre ; les versions suivantes s'installent ensuite toutes seules."
+          else
+            WIN_TXT="⚠️ La version Windows n'a pas pu être compilée cette fois : utilise l'installateur d'une version précédente."
+          fi
           if [ "$SIGNATURE" = "definitive" ]; then
             SIGN_TXT="Signée avec la clé définitive : cette version s'installe par-dessus la précédente, sans perdre les données."
           else
             SIGN_TXT="⚠️ Signature provisoire (secret ANDROID_KEYSTORE_PASSWORD absent) : pour installer une version suivante, il faudra désinstaller celle-ci. Exporte d'abord une sauvegarde depuis Réglages et sauvegardes."
           fi
           cat > notes.md <<NOTES
-          **Agenda équipe ${VERSION_NAME}** – application Android.
+          **Agenda équipe ${VERSION_NAME}** – application Android et Windows.
 
-          **Installer** : sur le téléphone, ouvre cette page, touche **Agenda-equipe.apk** dans « Assets », puis ouvre le fichier téléchargé. Android demande d'autoriser l'installation depuis ton navigateur : accepte, puis touche **Installer**.
+          **Téléphone Android** : sur le téléphone, ouvre cette page, touche **Agenda-equipe.apk** dans « Assets », puis ouvre le fichier téléchargé. Android demande d'autoriser l'installation depuis ton navigateur : accepte, puis touche **Installer**. ${SIGN_TXT}
 
-          **Plusieurs téléphones** : pour partager le même agenda, suis le mode d'emploi « Synchroniser plusieurs téléphones » : https://github.com/${GITHUB_REPOSITORY}#synchroniser-plusieurs-t%C3%A9l%C3%A9phones
+          ${WIN_TXT}
 
-          ${SIGN_TXT}
+          **Plusieurs appareils** : pour partager le même agenda entre téléphones et PC, suis le mode d'emploi « Synchroniser plusieurs téléphones » : https://github.com/${GITHUB_REPOSITORY}#synchroniser-plusieurs-t%C3%A9l%C3%A9phones
 
           Code source : commit ${GITHUB_SHA::7} (branche ${GITHUB_REF_NAME}).
           NOTES
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            # compilation relancée (« Re-run all jobs ») : on remplace l'APK de cette version
-            gh release upload "$TAG" Agenda-equipe.apk --repo "$GITHUB_REPOSITORY" --clobber
+            # compilation relancée (« Re-run all jobs ») : on remplace les fichiers de cette version
+            gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create "$TAG" Agenda-equipe.apk \
+            gh release create "$TAG" "${FILES[@]}" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Agenda équipe ${VERSION_NAME}" \

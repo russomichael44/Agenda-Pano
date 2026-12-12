@@ -1,0 +1,50 @@
+{
+  "name": "agenda-equipe",
+  "productName": "Agenda équipe",
+  "version": "1.0.0",
+  "description": "Agenda d'atelier : calendrier, notes, rappels, synchronisation entre appareils",
+  "author": "Agenda équipe",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "www": "node copy-www.cjs",
+    "start": "node copy-www.cjs && electron .",
+    "dist": "node copy-www.cjs && electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.agendaequipe.app",
+    "productName": "Agenda équipe",
+    "executableName": "AgendaEquipe",
+    "copyright": "Agenda équipe",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.cjs", "preload.cjs", "www/**/*", "icons/**/*"],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "artifactName": "Agenda-equipe-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Agenda équipe",
+      "uninstallDisplayName": "Agenda équipe",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "russomichael44",
+      "repo": "Agenda-Pano",
+      "releaseType": "release"
+    }
+  }
+}
