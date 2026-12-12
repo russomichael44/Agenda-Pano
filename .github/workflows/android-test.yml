@@ -1,0 +1,61 @@
+name: Essai des alertes Android (émulateur)
+
+# Vérifie sur un téléphone Android simulé que les tâches et rappels ajoutés ailleurs sonnent
+# appli fermée et téléphone en veille (connexion en direct + alarmes). Base : émulateur Firestore.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['android/**', 'src/**', 'scripts/test-android-live.sh', '.github/workflows/android-test.yml']
+  workflow_dispatch:
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Construire l'APK de test
+        run: |
+          npm ci
+          AGENDA_EMU=1 npm run build   # l'appli ouverte se relie aussi à l'émulateur Firestore
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Démarrer l'émulateur Firestore
+        run: |
+          mkdir -p /tmp/emu && cp firestore.rules /tmp/emu/
+          echo '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"host":"127.0.0.1","port":8080}}}' > /tmp/emu/firebase.json
+          cd /tmp/emu && (npx -y firebase-tools@latest emulators:start --only firestore --project demo-agenda > /tmp/emu/emu.log 2>&1 &)
+          for i in $(seq 1 90); do curl -s http://127.0.0.1:8080 > /dev/null && break; sleep 2; done
+          curl -s http://127.0.0.1:8080 && echo " : émulateur prêt"
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Essai sur Android 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash scripts/test-android-live.sh
+
+      - name: Journal de l'émulateur Firestore
+        if: always()
+        run: tail -n 30 /tmp/emu/emu.log || true
