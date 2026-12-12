@@ -256,6 +256,9 @@ async function checkRules() {
   if (rulesOpen && !warnedRules) { warnedRules = true; toast("Base Firebase non protégée : publie les règles de sécurité (Réglages > Synchronisation)."); }
   showSyncState(); refreshStat();
 }
+/* Android : vérification de la base en arrière-plan (environ toutes les 15 min, appli fermée)
+   pour que les tâches ajoutées sur les autres appareils sonnent aussi sur ce téléphone */
+function bgSync(on, refresh = true) { if (!NATIVE) return; AgendaNative.backgroundSync({ on: !!on }).catch(() => { }); if (refresh) updateAlertState().catch(() => { }); }
 function startSync() {
   if (!syncCfg) return;
   try { connectDb(syncCfg.cfg); listen(); } catch (e) { syncErr = 'config'; }
@@ -308,7 +311,7 @@ async function createTeam() {
     connectDb(cfg); syncCfg = { cfg, code };
     await withTimeout(setDoc(fref('meta/info'), { creeLe: Date.now(), par: me || '' }), 20000);
   } catch (e) { disconnectDb(); syncCfg = null; $('#syErr').textContent = syncErrText(e); return; }
-  lsSet(LSSYNC, syncCfg); uploadAllLocal(); listen();
+  lsSet(LSSYNC, syncCfg); uploadAllLocal(); listen(); bgSync(true);
   $('#syErr').textContent = ''; showSyncState(); refreshStat();
   toast("Agenda partagé créé. Invite maintenant l'autre appareil.");
   shareInvitation();
@@ -329,13 +332,13 @@ async function joinTeam() {
   }
   lsSet(LSSYNC, syncCfg);
   if (merge) uploadAllLocal(); else { events = new Map(); notes = new Map(); keepLocal(); render(); }
-  listen();
+  listen(); bgSync(true);
   $('#syErr').textContent = ''; showSyncState(); refreshStat();
   toast('Cet appareil est synchronisé avec l\'agenda partagé.');
 }
 async function stopSync() {
   if (!await ask("Arrêter la synchronisation sur cet appareil ? Il garde une copie de l'agenda, mais ne recevra plus les modifications des autres.", 'Arrêter')) return;
-  disconnectDb(); syncCfg = null; rulesOpen = false; outbox = {}; phOut = []; lsSet(LSSYNC, null); saveOut(); lsSet(LSPHOUT, phOut);
+  disconnectDb(); syncCfg = null; rulesOpen = false; outbox = {}; phOut = []; lsSet(LSSYNC, null); saveOut(); lsSet(LSPHOUT, phOut); bgSync(false);
   showSyncState(); refreshStat(); toast('Synchronisation arrêtée sur cet appareil.');
 }
 async function shareInvitation() {
@@ -752,19 +755,19 @@ async function doSchedule() {
   for (const e of list()) {
     if (e.fait || e.rappel < 0) continue;
     const trig = start(e).getTime() - e.rappel * 60000;
-    if (trig > now + 3000) items.push({ e, trig, nid: notifId(alertKey(e)) });
+    if (trig > now + 3000) items.push({ e, trig, key: alertKey(e), nid: notifId(alertKey(e)) });
   }
   for (const key in snooze) {
     const e = events.get(key.split('@')[0]);
-    if (e && !e.fait && snooze[key] > now + 3000) items.push({ e: { id: key.split('@')[0], ...e }, trig: snooze[key], nid: notifId('rappel+' + key) });
+    if (e && !e.fait && snooze[key] > now + 3000) items.push({ e: { id: key.split('@')[0], ...e }, trig: snooze[key], key, nid: notifId('rappel+' + key) });
   }
   items.sort((a, b) => a.trig - b.trig);
-  const batch = items.slice(0, 60).map(({ e, trig, nid }) => {
+  const batch = items.slice(0, 60).map(({ e, trig, key, nid }) => {
     const body = [whenText(e), e.qui ? 'Pour ' + e.qui : ''].filter(Boolean).join(' · ');
     return {
       id: nid, title: e.titre, body, largeBody: [body, e.note].filter(Boolean).join('\n'),
       schedule: { at: new Date(trig), allowWhileIdle: true }, channelId: CH, foreground: true, autoCancel: true,
-      isExactNotification: exactOK, extra: { id: e.id, date: e.date },
+      isExactNotification: exactOK, extra: { id: e.id, date: e.date, key },
     };
   });
   if (batch.length) await LocalNotifications.schedule({ notifications: batch });
@@ -781,6 +784,9 @@ async function updateAlertState() {
   try { const x = await LocalNotifications.checkExactNotificationSetting(); exactOK = x.exact_alarm === 'granted'; } catch (e) { exactOK = true; }
   try { const c = (await LocalNotifications.listChannels()).channels.find(x => x.id === CH); popOK = !c || c.importance >= 4; } catch (e) { popOK = true; }
   $('#alPop').hidden = !notifOK; $('#alPopNote').hidden = !notifOK;
+  let batOK = true;
+  if (syncCfg) { try { batOK = (await AgendaNative.batteryStatus()).unrestricted; } catch (e) { } }
+  $('#alBat').hidden = batOK; $('#alBatNote').hidden = batOK;
   const st = $('#alState');
   st.className = 'state ' + (notifOK ? 'ok' : 'ko');
   st.textContent = !notifOK ? 'Les alertes sont désactivées.' : !popOK ? "Les alertes sonnent mais ne s'affichent pas en haut de l'écran : touche « Réglages d'affichage » et choisis « Urgent » / « Afficher en pop-up »." : exactOK ? 'Les alertes sont activées.' : "Activées, mais l'heure peut être approximative : autorise les « alarmes et rappels ».";
@@ -821,13 +827,16 @@ async function initNotifs() {
   LocalNotifications.addListener('localNotificationActionPerformed', a => {
     const x = a.notification && a.notification.extra;
     if (x && x.date) { showTab('agenda'); goTo(x.date); }
-    if (x && x.id && events.get(x.id)) { const e = events.get(x.id); seen.add(alertKey({ id: x.id, ...e })); lsSet(LSSEEN, [...seen].slice(-300)); }
+    // alerte vue : elle ne s'affiche pas une deuxième fois dans l'appli
+    const k = x && (x.key || (x.id && events.get(x.id) && alertKey({ id: x.id, ...events.get(x.id) })));
+    if (k) { seen.add(k); lsSet(LSSEEN, [...seen].slice(-300)); }
   });
   await updateAlertState();
   scheduleSoon();
 }
 $('#alOn').onclick = enableAlerts;
 $('#alPop').onclick = async () => { try { await AgendaNative.openChannelSettings({ channelId: CH }); } catch (e) { try { await AgendaNative.openNotificationSettings(); } catch (e2) { } } };
+$('#alBat').onclick = async () => { try { await AgendaNative.openBatterySettings(); } catch (e) { toast("Ouvre les réglages de l'appli > Batterie et choisis « Sans restriction »."); } };
 $('#alBoot').onchange = async () => { if (!DESK) return; try { $('#alBoot').checked = await DESK.setBoot($('#alBoot').checked); } catch (e) { } };
 $('#upChk').onclick = () => { if (DESK) { DESK.checkUpdates(); toast('Recherche de mise à jour… une notification indiquera le résultat.'); } };
 $('#alTest').onclick = async () => {
@@ -1036,6 +1045,7 @@ async function boot() {
   App.addListener('backButton', () => { if (closeTop()) return; if (!$('#noView').hidden) { showTab('agenda'); return; } App.minimizeApp(); });
   App.addListener('pause', flushAll);
   App.addListener('resume', () => { render(); check(); flushOut(); updateAlertState().then(scheduleSoon); });
+  bgSync(syncCfg, false);
   await initNotifs();
 }
 boot();

@@ -348,9 +348,10 @@ label{font-size:13px;font-weight:600;color:var(--mut);display:grid;gap:4px}
     </div>
 
     <div class="sec"><h3>Alertes</h3>
-      <p><span id="alTxt">Les rappels sonnent sur ce téléphone, même appli fermée.</span> <span class="state" id="alState"></span></p>
+      <p><span id="alTxt">Les rappels sonnent sur ce téléphone, même appli fermée. Avec l'agenda partagé, les tâches ajoutées sur les autres appareils sont aussi vérifiées en arrière-plan, toutes les 15 minutes environ.</span> <span class="state" id="alState"></span></p>
       <label class="chk" id="alBootL" hidden><input type="checkbox" id="alBoot"> Ouvrir l'agenda au démarrage de l'ordinateur (recommandé pour les rappels)</label>
-      <div class="btns"><button id="alOn">Activer les alertes</button><button id="alTest">Tester une alerte</button><button id="upChk" hidden>Rechercher une mise à jour</button><button id="alPop" hidden>Réglages d'affichage</button></div>
+      <div class="btns"><button id="alOn">Activer les alertes</button><button id="alTest">Tester une alerte</button><button id="upChk" hidden>Rechercher une mise à jour</button><button id="alPop" hidden>Réglages d'affichage</button><button id="alBat" hidden>Autoriser en arrière-plan</button></div>
+      <p class="note" id="alBatNote" hidden>Pour que les tâches ajoutées sur les autres appareils sonnent aussi quand l'appli est fermée, touche « Autoriser en arrière-plan » puis accepte (ou choisis « Sans restriction » dans les réglages de batterie de l'appli).</p>
       <p class="note" id="alPopNote" hidden>Si l'alerte sonne sans s'afficher en haut de l'écran : touche « Réglages d'affichage » et active « Afficher en pop-up » (Samsung), « Notifications flottantes » (Xiaomi), « Bannières » (Huawei, Oppo) ou choisis l'importance « Urgente ».</p>
     </div>
 

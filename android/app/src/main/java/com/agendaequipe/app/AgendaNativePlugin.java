@@ -1,10 +1,14 @@
 package com.agendaequipe.app;
 
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.PowerManager;
 import android.provider.CalendarContract;
 import android.provider.Settings;
 
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -14,7 +18,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * Petites fonctions natives de l'agenda :
  * - ouvrir le calendrier du téléphone avec une tâche pré-remplie ;
  * - ouvrir les réglages de notifications de l'appli, ou ceux du canal des rappels
- *   (là où se trouve l'option « Afficher en pop-up / en haut de l'écran »).
+ *   (là où se trouve l'option « Afficher en pop-up / en haut de l'écran ») ;
+ * - mettre en marche ou arrêter la vérification de la base en arrière-plan (BackgroundSync).
  */
 @CapacitorPlugin(name = "AgendaNative")
 public class AgendaNativePlugin extends Plugin {
@@ -40,6 +45,42 @@ public class AgendaNativePlugin extends Plugin {
             call.resolve();
         } catch (ActivityNotFoundException e) {
             call.reject("Aucune application de calendrier", "no_calendar");
+        }
+    }
+
+    /** Vérification de la base en arrière-plan (alertes des tâches ajoutées ailleurs, appli fermée). */
+    @PluginMethod
+    public void backgroundSync(PluginCall call) {
+        Context c = getContext().getApplicationContext();
+        if (Boolean.TRUE.equals(call.getBoolean("on", false))) BackgroundSync.enable(c);
+        else BackgroundSync.disable(c);
+        call.resolve();
+    }
+
+    /** L'appli est-elle exemptée de l'optimisation de batterie (travail en arrière-plan non bridé) ? */
+    @PluginMethod
+    public void batteryStatus(PluginCall call) {
+        PowerManager pm = getContext().getSystemService(PowerManager.class);
+        JSObject r = new JSObject();
+        r.put("unrestricted", pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        call.resolve(r);
+    }
+
+    /** Demande à Android de laisser l'agenda fonctionner en arrière-plan (fenêtre « Autoriser »). */
+    @PluginMethod
+    public void openBatterySettings(PluginCall call) {
+        Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(ask);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            try {
+                getContext().startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                call.resolve();
+            } catch (ActivityNotFoundException e2) {
+                call.reject("Réglages indisponibles", "no_settings");
+            }
         }
     }
 

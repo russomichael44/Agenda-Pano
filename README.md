@@ -123,7 +123,18 @@ Ensuite, tout est automatique :
 - sans réseau, les modifications sont gardées sur le téléphone (le bandeau du haut indique
   « N modifications en attente d'envoi ») et partent dès le retour de la connexion, même si
   l'appli a été fermée entre-temps ;
-- chaque téléphone programme les rappels de toutes les tâches de l'équipe ;
+- **chaque appareil sonne pour toutes les tâches de l'équipe**, quel que soit l'appareil où
+  elles ont été ajoutées :
+  - PC : dès que la tâche arrive (l'agenda tourne en permanence dans la zone de notification
+    et démarre avec Windows) ;
+  - téléphone, appli ouverte ou en arrière-plan : dès que la tâche arrive ;
+  - téléphone, appli fermée : le téléphone vérifie la base en arrière-plan toutes les 15 minutes
+    environ et programme les alertes des nouvelles tâches ; une tâche apprise après l'heure de
+    son alerte sonne tout de suite (jusqu'à 2 h après son début). Une tâche supprimée, faite ou
+    déplacée sur un autre appareil ne sonne plus à l'ancienne heure. Pour que cette vérification
+    ne soit pas bridée, touche « Autoriser en arrière-plan » (Réglages et sauvegardes > Alertes)
+    et accepte ;
+- une tâche marquée « C'est fait » sur un appareil ne sonne plus sur les autres ;
 - avec le prénom renseigné, les tâches et notes affichent qui les a ajoutées ou modifiées ;
 - si deux téléphones modifient la même tâche en même temps, la dernière modification envoyée
   l'emporte (les sauvegardes internes quotidiennes restent disponibles).
@@ -170,7 +181,7 @@ Structure :
 | `firestore.rules` | Règles de sécurité à publier dans la base Firestore |
 | `scripts/build.mjs` | Produit `www/app.js` (esbuild) et copie les polices dans `www/fonts` |
 | `scripts/make_icons.py` | Refait l'icône, l'écran de démarrage et le son des rappels |
-| `android/` | Projet Android (Capacitor 9) ; module natif dans `android/app/src/main/java/com/agendaequipe/app/AgendaNativePlugin.java` |
+| `android/` | Projet Android (Capacitor 9) ; module natif dans `android/app/src/main/java/com/agendaequipe/app/` : `AgendaNativePlugin.java` (calendrier, réglages), `BackgroundSync.java` + `AgendaPlan.java` (vérification de la base appli fermée et alertes des tâches ajoutées ailleurs), `SyncJobService.java`, `ReminderReceiver.java` |
 | `desktop/` | Application Windows (Electron) : `main.cjs` (fenêtre, zone de notification, notifications, mises à jour), `preload.cjs`, configuration de l'installateur dans `package.json` |
 | `.github/workflows/android.yml` | Compilation de l'APK et de l'installateur Windows, publication dans Releases |
 
