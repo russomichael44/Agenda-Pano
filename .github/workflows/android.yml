@@ -1,7 +1,8 @@
 name: APK Android
 
 # Compile l'application Android et publie l'APK dans « Releases ».
-# Se lance à chaque envoi de code, ou à la main (onglet Actions > APK Android > Run workflow).
+# Se lance à chaque envoi de code. Pour refaire l'APK sans changer le code : onglet Actions >
+# dernière exécution « APK Android » > Re-run all jobs (l'APK de cette version est remplacé).
 on:
   push:
     branches: [main, 'claude/**']
@@ -95,9 +96,15 @@ jobs:
 
           Code source : commit ${GITHUB_SHA::7} (branche ${GITHUB_REF_NAME}).
           NOTES
-          gh release create "$TAG" Agenda-equipe.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Agenda équipe ${VERSION_NAME}" \
-            --notes-file notes.md \
-            --latest
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # compilation relancée (« Re-run all jobs ») : on remplace l'APK de cette version
+            gh release upload "$TAG" Agenda-equipe.apk --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            gh release create "$TAG" Agenda-equipe.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Agenda équipe ${VERSION_NAME}" \
+              --notes-file notes.md \
+              --latest
+          fi

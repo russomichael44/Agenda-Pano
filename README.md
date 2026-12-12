@@ -27,7 +27,8 @@ Ce mot de passe se range dans un secret GitHub :
 1. Sur GitHub : **Settings** du dépôt > **Secrets and variables** > **Actions** > **New repository secret**.
 2. Nom : `ANDROID_KEYSTORE_PASSWORD`
 3. Valeur : le mot de passe de signature (donné à la création du projet, à garder précieusement).
-4. Onglet **Actions** > **APK Android** > **Run workflow** pour refaire l'APK avec la bonne signature.
+4. Onglet **Actions** > ouvre la dernière exécution **APK Android** > **Re-run all jobs** : l'APK de
+   cette version est refait avec la bonne signature (les notes de la version l'indiquent).
 
 Sans ce secret, l'APK est quand même produit, mais avec une signature provisoire qui change à
 chaque version : il faut alors désinstaller l'ancienne avant d'installer la nouvelle (pense à
