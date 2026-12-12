@@ -13,7 +13,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /**
  * Petites fonctions natives de l'agenda :
  * - ouvrir le calendrier du téléphone avec une tâche pré-remplie ;
- * - ouvrir les réglages de notifications de l'appli.
+ * - ouvrir les réglages de notifications de l'appli, ou ceux du canal des rappels
+ *   (là où se trouve l'option « Afficher en pop-up / en haut de l'écran »).
  */
 @CapacitorPlugin(name = "AgendaNative")
 public class AgendaNativePlugin extends Plugin {
@@ -39,6 +40,21 @@ public class AgendaNativePlugin extends Plugin {
             call.resolve();
         } catch (ActivityNotFoundException e) {
             call.reject("Aucune application de calendrier", "no_calendar");
+        }
+    }
+
+    @PluginMethod
+    public void openChannelSettings(PluginCall call) {
+        String channel = call.getString("channelId", "");
+        Intent intent = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
+                .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            openNotificationSettings(call);
         }
     }
 

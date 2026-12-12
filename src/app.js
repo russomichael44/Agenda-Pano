@@ -690,16 +690,26 @@ function showAlert(q) {
   shown = q; $('#aWhat').textContent = e.titre; $('#aWhen').textContent = rel({ ...e });
   $('#aMeta').textContent = [e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' · ');
   $('#alertOv').classList.add('show'); document.title = 'Rappel : ' + e.titre; beep(); $('#aOk').focus();
-  if (DESK) DESK.notify({ title: 'Rappel : ' + e.titre, body: [rel({ ...e }), e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' · '), date: e.date });
+  if (DESK) DESK.remind({ title: e.titre, body: [rel({ ...e }), e.qui ? 'Pour ' + e.qui : '', e.note].filter(Boolean).join(' · '), date: e.date, key: q.key, id: q.id });
 }
-function closeAlert() { $('#alertOv').classList.remove('show'); document.title = baseTitle; shown = null; if (queue.length) setTimeout(() => showAlert(queue.shift()), 400); }
+function closeAlert() { if (DESK && shown) DESK.closeReminder(shown.key); $('#alertOv').classList.remove('show'); document.title = baseTitle; shown = null; if (queue.length) setTimeout(() => showAlert(queue.shift()), 400); }
 $('#aOk').onclick = closeAlert;
 $('#aDone').onclick = () => { const e = events.get(shown.id); if (e) put(shown.id, { ...e, fait: true }); closeAlert(); };
 $('#aSnooze').onclick = () => { snooze[shown.key] = Date.now() + 600000; lsSet(LSSN, snooze); scheduleSoon(); closeAlert(); };
 setInterval(check, 20000);
+/* boutons de la fenêtre de rappel du PC */
+function alertAction(action, key, id) {
+  if (shown && shown.key === key) { const b = { done: '#aDone', snooze: '#aSnooze', ok: '#aOk' }[action]; if (b) $(b).click(); return; }
+  if (action === 'done') { const e = events.get(id); if (e && !e.fait) put(id, { ...e, fait: true }); }
+  if (action === 'snooze') { snooze[key] = Date.now() + 600000; lsSet(LSSN, snooze); }
+}
 
 /* ---------- rappels Android (notifications programmées) ---------- */
 const TEST_ID = 2000000001;
+/* canal Android des rappels : importance haute = son + bandeau qui s'affiche en haut de l'écran.
+   Nouveau nom de canal pour repartir des réglages par défaut (l'ancien « rappels » est supprimé). */
+const CH = 'rappels-popup';
+let popOK = true;
 let notifOK = false, exactOK = true;
 const notifId = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (Math.abs(h) % 2000000000) + 1; };
 function whenText(e) {
@@ -733,7 +743,7 @@ async function doSchedule() {
     const body = [whenText(e), e.qui ? 'Pour ' + e.qui : ''].filter(Boolean).join(' · ');
     return {
       id: nid, title: e.titre, body, largeBody: [body, e.note].filter(Boolean).join('\n'),
-      schedule: { at: new Date(trig), allowWhileIdle: true }, channelId: 'rappels', foreground: true, autoCancel: true,
+      schedule: { at: new Date(trig), allowWhileIdle: true }, channelId: CH, foreground: true, autoCancel: true,
       isExactNotification: exactOK, extra: { id: e.id, date: e.date },
     };
   });
@@ -749,9 +759,12 @@ async function updateAlertState() {
   if (!NATIVE) { $('#alState').textContent = ''; $('#alOn').hidden = true; $('#alTest').hidden = true; return; }
   try { const p = await LocalNotifications.checkPermissions(); notifOK = p.display === 'granted'; } catch (e) { }
   try { const x = await LocalNotifications.checkExactNotificationSetting(); exactOK = x.exact_alarm === 'granted'; } catch (e) { exactOK = true; }
+  try { const c = (await LocalNotifications.listChannels()).channels.find(x => x.id === CH); popOK = !c || c.importance >= 4; } catch (e) { popOK = true; }
+  $('#alPop').hidden = !notifOK; $('#alPopNote').hidden = !notifOK;
   const st = $('#alState');
   st.className = 'state ' + (notifOK ? 'ok' : 'ko');
-  st.textContent = !notifOK ? 'Les alertes sont désactivées.' : exactOK ? 'Les alertes sont activées.' : "Activées, mais l'heure peut être approximative : autorise les « alarmes et rappels ».";
+  st.textContent = !notifOK ? 'Les alertes sont désactivées.' : !popOK ? "Les alertes sonnent mais ne s'affichent pas en haut de l'écran : touche « Réglages d'affichage » et choisis « Urgent » / « Afficher en pop-up »." : exactOK ? 'Les alertes sont activées.' : "Activées, mais l'heure peut être approximative : autorise les « alarmes et rappels ».";
+  if (notifOK && !popOK) st.className = 'state ko';
   $('#alOn').hidden = notifOK && exactOK;
   $('#alOn').textContent = notifOK ? 'Autoriser les alarmes et rappels' : 'Activer les alertes';
   $('#alTest').hidden = !notifOK;
@@ -778,7 +791,8 @@ async function enableAlerts() {
 }
 async function initNotifs() {
   if (!NATIVE) return;
-  try { await LocalNotifications.createChannel({ id: 'rappels', name: "Rappels de l'agenda", description: 'Alertes des tâches et rendez-vous', importance: 5, visibility: 1, sound: 'rappel.wav', vibration: true, lights: true, lightColor: '#e0115f' }); } catch (e) { }
+  try { await LocalNotifications.createChannel({ id: CH, name: "Rappels de l'agenda", description: "Alertes des tâches et rendez-vous, affichées en haut de l'écran", importance: 4, visibility: 1, sound: 'rappel.wav', vibration: true, lights: true, lightColor: '#e0115f' }); } catch (e) { }
+  try { await LocalNotifications.deleteChannel({ id: 'rappels' }); } catch (e) { }
   try {
     const p = await LocalNotifications.checkPermissions();
     if (p.display === 'prompt' || p.display === 'prompt-with-rationale') await LocalNotifications.requestPermissions();
@@ -792,13 +806,14 @@ async function initNotifs() {
   scheduleSoon();
 }
 $('#alOn').onclick = enableAlerts;
+$('#alPop').onclick = async () => { try { await AgendaNative.openChannelSettings({ channelId: CH }); } catch (e) { try { await AgendaNative.openNotificationSettings(); } catch (e2) { } } };
 $('#alBoot').onchange = async () => { if (!DESK) return; try { $('#alBoot').checked = await DESK.setBoot($('#alBoot').checked); } catch (e) { } };
 $('#upChk').onclick = () => { if (DESK) { DESK.checkUpdates(); toast('Recherche de mise à jour… une notification indiquera le résultat.'); } };
 $('#alTest').onclick = async () => {
-  if (DESK) { DESK.notify({ title: "Test d'alerte", body: "Les rappels de l'agenda s'afficheront ainsi sur cet ordinateur." }); return; }
+  if (DESK) { DESK.remind({ test: true, title: "Test d'alerte", body: "Les rappels s'afficheront ainsi en bas à droite de l'écran, avec un bip." }); beep(); return; }
   try {
-    await LocalNotifications.schedule({ notifications: [{ id: TEST_ID, title: 'Test d\'alerte', body: 'Les rappels de l\'agenda fonctionnent sur ce téléphone.', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, channelId: 'rappels', foreground: true, isExactNotification: exactOK }] });
-    toast("Alerte de test dans 5 secondes. Tu peux fermer l'appli pour vérifier.");
+    await LocalNotifications.schedule({ notifications: [{ id: TEST_ID, title: 'Test d\'alerte', body: 'Les rappels de l\'agenda fonctionnent sur ce téléphone.', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, channelId: CH, foreground: true, isExactNotification: exactOK }] });
+    toast("Alerte de test dans 5 secondes : reviens à l'écran d'accueil, elle doit s'afficher en haut de l'écran.");
   } catch (e) { toast("Impossible de programmer l'alerte de test."); }
 };
 
@@ -962,7 +977,7 @@ function platformTexts() {
   if (NATIVE) return;
   if (DESK) {
     $('#alNote').textContent = "Les rappels s'affichent sur cet ordinateur tant que l'agenda est ouvert (il reste près de l'horloge quand on ferme la fenêtre). L'icône calendrier d'une tâche l'exporte vers Outlook ou un autre calendrier.";
-    $('#alTxt').textContent = "Les rappels s'affichent en notification Windows tant que l'agenda tourne : fermer la fenêtre le laisse dans la zone de notification, près de l'horloge.";
+    $('#alTxt').textContent = "Les rappels s'affichent dans un petit message en bas à droite de l'écran, par-dessus les autres fenêtres, avec un bip, tant que l'agenda tourne : fermer la fenêtre le laisse dans la zone de notification, près de l'horloge.";
   } else {
     $('#alNote').textContent = "Les rappels s'affichent tant que l'agenda est ouvert dans ce navigateur.";
     $('#alTxt').textContent = "Les rappels s'affichent tant que l'agenda est ouvert.";
@@ -991,6 +1006,7 @@ async function boot() {
   if (DESK) {
     try { actx = new AudioContext(); } catch (e) { }
     DESK.onOpen(d => { showTab('agenda'); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) goTo(d); });
+    DESK.onAction(a => { if (a && a.key) alertAction(a.action, a.key, a.id); });
     try { const i = await DESK.info(); $('#appVer').textContent = 'Agenda équipe – version ' + i.version + ' (ordinateur)'; } catch (e) { }
   }
   if (!NATIVE) return;

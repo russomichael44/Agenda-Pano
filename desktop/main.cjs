@@ -97,6 +97,50 @@ function notify({ title, body, date }) {
   if (notifs.size > 30) notifs.delete(notifs.values().next().value);
 }
 
+/* ---------- fenêtre de rappel : petit message en bas à droite de l'écran, toujours visible
+   (au-dessus des autres fenêtres, même en plein écran), qui reste jusqu'à ce qu'on réponde.
+   Elle ne dépend pas des réglages de notifications de Windows (« Ne pas déranger »…). ---------- */
+const reminders = new Map(); // id de la page -> { win, key, id, date }
+const POP_W = 380, POP_H = 178;
+function placeReminders() {
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), a = d.workArea;
+  let i = 0;
+  for (const r of reminders.values()) {
+    if (r.win.isDestroyed()) continue;
+    r.win.setBounds({ x: a.x + a.width - POP_W - 12, y: a.y + a.height - (POP_H + 6) * (i + 1) - 6, width: POP_W, height: POP_H });
+    i++;
+  }
+}
+function showReminder(o) {
+  if (o.key) for (const r of reminders.values()) if (r.key === o.key && !r.win.isDestroyed()) return; // déjà affiché
+  const w = new BrowserWindow({
+    width: POP_W, height: POP_H, frame: false, transparent: true, resizable: false, movable: true, minimizable: false, maximizable: false,
+    fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false, backgroundColor: '#00000000', title: 'Rappel',
+    webPreferences: { preload: path.join(__dirname, 'rappel-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+  });
+  w.setAlwaysOnTop(true, 'screen-saver');
+  w.setVisibleOnAllWorkspaces(true);
+  const q = new URLSearchParams({ t: o.title || '', b: o.body || '', test: o.test ? '1' : '0' });
+  const wcId = w.webContents.id;
+  reminders.set(wcId, { win: w, key: o.key || '', id: o.id || '', date: o.date || '' });
+  w.on('closed', () => { reminders.delete(wcId); placeReminders(); });
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', e => e.preventDefault());
+  placeReminders();
+  w.loadURL(ORIGIN + '/rappel.html?' + q.toString());
+  w.once('ready-to-show', () => w.showInactive()); // ne vole pas le clavier à ce qu'on est en train de taper
+  if (win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
+}
+function closeReminders(key) { for (const r of [...reminders.values()]) if (r.key === key && !r.win.isDestroyed()) r.win.close(); }
+ipcMain.on('rappel:act', (e, action) => {
+  const r = reminders.get(e.sender.id); if (!r) return;
+  if (action === 'open') { showWin(); if (r.date) win.webContents.send('agenda:open', r.date); }
+  else if (r.key && win && !win.isDestroyed()) win.webContents.send('agenda:action', { action, key: r.key, id: r.id });
+  if (!r.win.isDestroyed()) r.win.close();
+});
+ipcMain.on('agenda:remind', (_e, o) => showReminder(o));
+ipcMain.on('agenda:remind-close', (_e, key) => { if (key) closeReminders(key); });
+
 /* ---------- mises à jour automatiques (depuis les Releases GitHub) ---------- */
 let updater = null, manualCheck = false;
 function setupUpdates() {
@@ -153,6 +197,7 @@ if (!app.requestSingleInstanceLock()) {
       const u = new URL(req.url);
       let p = decodeURIComponent(u.pathname);
       if (p === '/' || !p) p = '/index.html';
+      if (u.host === 'agenda' && p === '/rappel.html') return net.fetch(pathToFileURL(path.join(__dirname, 'rappel.html')).toString());
       const file = path.normalize(path.join(WWW, p));
       if (u.host !== 'agenda' || !file.startsWith(WWW + path.sep)) return new Response('Introuvable', { status: 404 });
       return net.fetch(pathToFileURL(file).toString());

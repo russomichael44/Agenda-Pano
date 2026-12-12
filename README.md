@@ -29,8 +29,10 @@ Lien direct vers la dernière version :
 
 Sur le PC :
 
-- **Rappels** : ils s'affichent en notification Windows, avec un bip. Fermer la fenêtre ne
-  quitte pas l'agenda : il reste dans la zone de notification, près de l'horloge, pour continuer
+- **Rappels** : un petit message s'affiche en bas à droite de l'écran, par-dessus les autres
+  fenêtres (même en plein écran), avec un bip. Il reste jusqu'à ce qu'on réponde : « C'est
+  fait », « Dans 10 min » ou « OK, vu » ; un clic sur le texte ouvre l'agenda au bon jour. Il ne
+  dépend pas du mode « Ne pas déranger » de Windows. Fermer la fenêtre ne quitte pas l'agenda : il reste dans la zone de notification, près de l'horloge, pour continuer
   à prévenir. Pour le quitter vraiment : clic droit sur son icône > **Quitter**.
 - **Démarrage** : l'agenda s'ouvre (discrètement) avec Windows ; décochable dans Réglages et
   sauvegardes > Alertes.
@@ -121,8 +123,12 @@ secret : elle identifie seulement le projet.
 - **Données** : tout est enregistré sur le téléphone, à chaque modification. Une copie complète
   par jour est gardée 15 jours (Réglages et sauvegardes > Sauvegardes internes).
 - **Rappels** : de vraies notifications Android, programmées à l'heure de l'alerte choisie
-  (à l'heure, 15 min, 30 min, 1 h, 2 h avant, la veille). Elles sonnent même appli fermée et
-  après un redémarrage du téléphone. Un bouton « Tester une alerte » est dans les réglages.
+  (à l'heure, 15 min, 30 min, 1 h, 2 h avant, la veille). Elles sonnent, vibrent et s'affichent
+  en bandeau en haut de l'écran, même appli fermée et après un redémarrage du téléphone. Un
+  bouton « Tester une alerte » est dans les réglages. Certaines marques (Xiaomi, Huawei, Oppo…)
+  bloquent ce bandeau pour les applis installées hors Play Store : l'appli le signale, et le
+  bouton « Réglages d'affichage » (Réglages et sauvegardes > Alertes) ouvre directement le bon
+  écran, où activer « Afficher en pop-up », « Notifications flottantes » ou « Bannières ».
 - **Calendrier du téléphone** : l'icône téléphone d'une tâche ouvre le calendrier du téléphone
   avec la tâche pré-remplie. Les réglages exportent aussi toutes les tâches à venir en `.ics`.
 - **Notes** : titre, texte, couleur, épingle, recherche, photos (appareil photo ou galerie).
