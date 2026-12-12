@@ -47,6 +47,18 @@ adb shell settings put global always_finish_activities 1
 adb shell input keyevent KEYCODE_HOME
 sleep 5
 if adb shell dumpsys activity activities | grep -E "Hist #|mResumedActivity|mFocusedApp" | grep -q "$PKG"; then ko "l'écran de l'appli est encore là"; adb shell dumpsys activity activities | grep -n "$PKG" | head; else ok "appli fermée (écran détruit)"; fi
+
+# Android arrête l'appli (manque de mémoire) : le service doit revenir seul, sans l'appli
+PID=$(adb shell pidof $PKG | tr -d '\r')
+adb shell "run-as $PKG kill -9 $PID" || true
+BACK=0
+for i in $(seq 1 24); do
+  sleep 5
+  NP=$(adb shell pidof $PKG | tr -d '\r')
+  if [ -n "$NP" ] && [ "$NP" != "$PID" ] && adb shell dumpsys activity services $PKG/.LiveSyncService | grep -q "isForeground=true"; then BACK=1; break; fi
+done
+[ $BACK = 1 ] && ok "service relancé seul après arrêt de l'appli ($((i * 5)) s)" || ko "service non relancé après arrêt de l'appli"
+for i in $(seq 1 12); do adb logcat -d -s AgendaFond:* | grep "connexion en direct ouverte" | grep -qv " $PID " && break; sleep 5; done
 adb shell dumpsys battery unplug
 adb shell dumpsys deviceidle force-idle
 adb shell dumpsys deviceidle get deep
@@ -69,21 +81,15 @@ adb logcat -d -s AgendaFond:* | grep -q "reçu en direct" && ok "nouveautés re�
 notif() { adb shell dumpsys notification --noredact | grep -c "$1" || true; }
 [ "$(notif 'Essai en retard')" -gt 0 ] && ok "alerte en retard affichée tout de suite" || ko "alerte en retard absente"
 ALM=$(adb shell dumpsys alarm)
-echo "alarmes du service : $(echo "$ALM" | grep -cE '^ *tag=.walarm.:com.agendaequipe.app.RAPPEL') rappel(s), $(echo "$ALM" | grep -cE '^ *tag=.walarm.:com.agendaequipe.app.CONTROLE') contrôle"
-[ "$(echo "$ALM" | grep -cE '^ *tag=.walarm.:com.agendaequipe.app.RAPPEL')" -ge 2 ] && ok "alertes programmées par le service (tâche + note)" || ko "alertes non programmées par le service"
-[ "$(echo "$ALM" | grep -cE '^ *tag=.*TimedNotificationPublisher')" -eq 0 ] && ok "aucune alerte programmée par l'appli (fermée) : c'est bien le service" || echo "INFO l'appli a aussi programmé des alertes"
+NR=$(echo "$ALM" | grep -cE 'tag=.walarm.:com.agendaequipe.app.RAPPEL')
+echo "alarmes : $NR ligne(s) RAPPEL du service, $(echo "$ALM" | grep -cE 'tag=.walarm.:com.agendaequipe.app.CONTROLE') CONTROLE, $(echo "$ALM" | grep -cE 'tag=.*TimedNotificationPublisher') de l'appli"
+[ "$NR" -ge 2 ] && ok "alertes programmées par le service, sans l'appli (tâche + note)" || { ko "alertes non programmées par le service"; echo "$ALM" | grep -B3 -A3 "$PKG" | head -60; }
 
 # attendre l'heure de l'alerte (+ marge)
 WAIT=$((AL - $(adb shell date +%s | tr -d '\r') + 40)); [ $WAIT -gt 0 ] && sleep $WAIT
 adb shell dumpsys deviceidle get deep
 [ "$(notif 'Essai en direct')" -gt 0 ] && ok "alerte de la tâche à l'heure choisie" || ko "alerte de la tâche absente"
 [ "$(notif 'Note en direct')" -gt 0 ] && ok "alerte du rappel de note" || ko "alerte du rappel de note absente"
-
-# processus arrêté par Android (manque de mémoire) : le service doit revenir
-PID=$(adb shell pidof $PKG | tr -d '\r')
-adb shell "run-as $PKG kill -9 $PID" || true
-sleep 45
-if adb shell dumpsys activity services $PKG/.LiveSyncService | grep -q "isForeground=true"; then ok "service relancé après arrêt du processus"; else echo "INFO service pas encore relancé après arrêt du processus (l'alarme de contrôle le relancera)"; fi
 
 echo "--- journal"; log
 adb shell dumpsys notification --noredact | grep -E "pkg=$PKG|android.title=" | head -20
